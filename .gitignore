@@ -1,0 +1,23 @@
+# Зависимости
+node_modules/
+
+# Сборка
+client/dist/
+*.log
+
+# Локальное окружение
+.env
+
+# База данных
+server/database.sqlite
+server/database.sqlite-shm
+server/database.sqlite-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# macOS
+.DS_Store
+
+# Временные файлы
+.tmp/

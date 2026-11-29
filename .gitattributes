@@ -1,0 +1,2 @@
+# Единые LF-переносы строк: проект собирается на macOS, где CRLF ломает setup.sh
+* text=auto eol=lf
