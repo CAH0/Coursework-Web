@@ -1,9 +1,12 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 
 import { ProtectedRoute, PublicOnlyRoute } from './components/ProtectedRoute';
+import Cart from './pages/Cart';
 import Dashboard from './pages/Dashboard';
 import Deliveries from './pages/Deliveries';
+import ItemPage from './pages/ItemPage';
 import Login from './pages/Login';
+import Orders from './pages/Orders';
 import Providers from './pages/Providers';
 import Register from './pages/Register';
 
@@ -17,6 +20,9 @@ export default function App() {
 
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<Dashboard />} />
+        <Route path="/items/:id" element={<ItemPage />} />
+        <Route path="/cart" element={<Cart />} />
+        <Route path="/orders" element={<Orders />} />
         <Route path="/providers" element={<Providers />} />
         <Route path="/deliveries" element={<Deliveries />} />
       </Route>

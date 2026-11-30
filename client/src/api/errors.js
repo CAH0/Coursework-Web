@@ -7,10 +7,18 @@ export function getApiMessage(error, fallback) {
     return 'Сервер не отвечает. Проверьте, что бэкенд запущен.';
   }
 
-  const message =
-    error.response && error.response.data && error.response.data.message;
+  const data = error.response && error.response.data;
 
-  return message || fallback;
+  if (data) {
+    if (typeof data.error === 'string') {
+      return data.error;
+    }
+    if (typeof data.message === 'string') {
+      return data.message;
+    }
+  }
+
+  return fallback;
 }
 
 export function getFieldErrors(error) {

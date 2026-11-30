@@ -1,35 +1,166 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { getApiMessage } from '../api/errors';
-import { getItems } from '../api/shop';
-import { AlertIcon, CartIcon, PackageIcon, RefreshIcon } from '../components/icons';
+import { getBrands, getCategories, getItems, getModels } from '../api/shop';
+import { AlertIcon, PackageIcon, RefreshIcon } from '../components/icons';
 import Navbar from '../components/Navbar';
+import { qualityClass } from '../constants/quality';
 import { useToast } from '../context/ToastContext';
-import { formatMoney } from '../utils/format';
+import { formatPrice, pluralize } from '../utils/format';
+
+const INITIAL_FILTERS = {
+  search: '',
+  categoryId: '',
+  brandId: '',
+  modelId: '',
+  sort: 'name_asc'
+};
+
+const SORT_OPTIONS = [
+  { value: 'name_asc', label: 'По названию' },
+  { value: 'price_asc', label: 'Сначала дешёвые' },
+  { value: 'price_desc', label: 'Сначала дорогие' },
+  { value: 'quality_desc', label: 'Лучшее качество' }
+];
+
+function priceRange(item) {
+  if (item.min_price === null || item.min_price === undefined) {
+    return 'Цена по запросу';
+  }
+
+  if (item.min_price === item.max_price) {
+    return formatPrice(item.min_price);
+  }
+
+  return `от ${formatPrice(item.min_price)} до ${formatPrice(item.max_price)}`;
+}
 
 export default function Dashboard() {
   const { showToast } = useToast();
+
+  const [categories, setCategories] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [models, setModels] = useState([]);
   const [items, setItems] = useState([]);
   const [status, setStatus] = useState('loading');
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [reloadToken, setReloadToken] = useState(0);
 
-  const loadItems = useCallback(async () => {
-    setStatus('loading');
+  useEffect(() => {
+    let active = true;
 
-    try {
-      const data = await getItems();
-      setItems(data);
-      setStatus('ready');
-    } catch (error) {
-      setStatus('error');
-      showToast(getApiMessage(error, 'Не удалось загрузить каталог.'), {
-        type: 'error'
+    Promise.all([getCategories(), getBrands()])
+      .then(([categoryList, brandList]) => {
+        if (active) {
+          setCategories(categoryList);
+          setBrands(brandList);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          showToast(getApiMessage(error, 'Не удалось загрузить фильтры.'), {
+            type: 'error'
+          });
+        }
       });
-    }
+
+    return () => {
+      active = false;
+    };
   }, [showToast]);
 
   useEffect(() => {
-    loadItems();
-  }, [loadItems]);
+    let active = true;
+
+    if (!filters.brandId) {
+      setModels([]);
+      return undefined;
+    }
+
+    getModels(filters.brandId)
+      .then((data) => {
+        if (active) {
+          setModels(data);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setModels([]);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [filters.brandId]);
+
+  useEffect(() => {
+    let active = true;
+
+    const timer = setTimeout(() => {
+      setStatus('loading');
+
+      const params = { sort: filters.sort };
+
+      if (filters.search.trim()) {
+        params.search = filters.search.trim();
+      }
+      if (filters.categoryId) {
+        params.categoryId = filters.categoryId;
+      }
+      if (filters.brandId) {
+        params.brandId = filters.brandId;
+      }
+      if (filters.modelId) {
+        params.modelId = filters.modelId;
+      }
+
+      getItems(params)
+        .then((data) => {
+          if (active) {
+            setItems(data);
+            setStatus('ready');
+          }
+        })
+        .catch((error) => {
+          if (active) {
+            setStatus('error');
+            showToast(getApiMessage(error, 'Не удалось загрузить каталог.'), {
+              type: 'error'
+            });
+          }
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [filters, reloadToken, showToast]);
+
+  const updateFilter = useCallback((name, value) => {
+    setFilters((current) => {
+      const next = Object.assign({}, current, { [name]: value });
+
+      if (name === 'brandId') {
+        next.modelId = '';
+      }
+
+      return next;
+    });
+  }, []);
+
+  const resetFilters = useCallback(() => {
+    setFilters(INITIAL_FILTERS);
+  }, []);
+
+  const hasActiveFilters =
+    Boolean(filters.search) ||
+    Boolean(filters.categoryId) ||
+    Boolean(filters.brandId) ||
+    Boolean(filters.modelId) ||
+    filters.sort !== 'name_asc';
 
   return (
     <div className="app-shell">
@@ -41,14 +172,14 @@ export default function Dashboard() {
             <div>
               <span className="page-header__eyebrow">Каталог</span>
               <h1>Запчасти</h1>
-              <p>Актуальные цены и остатки из последних поставок.</p>
+              <p>Подбор по автомобилю, категории, цене и качеству.</p>
             </div>
             <div className="page-header__tools">
               <span className="count-chip">{status === 'ready' ? items.length : '—'}</span>
               <button
                 type="button"
                 className="icon-btn"
-                onClick={loadItems}
+                onClick={() => setReloadToken((token) => token + 1)}
                 disabled={status === 'loading'}
                 aria-label="Обновить каталог"
               >
@@ -57,59 +188,216 @@ export default function Dashboard() {
             </div>
           </header>
 
-          {status === 'loading' && <CatalogSkeleton />}
+          <div className="catalog-layout">
+            <aside className="filters-panel" aria-label="Фильтры каталога">
+              <div className="filters-panel__head">
+                <h2>Фильтры</h2>
+                {hasActiveFilters && (
+                  <button type="button" className="filters-panel__reset" onClick={resetFilters}>
+                    Сбросить
+                  </button>
+                )}
+              </div>
 
-          {status === 'error' && (
-            <div className="state-card state-card--error">
-              <span className="state-card__icon" aria-hidden="true">
-                <AlertIcon />
-              </span>
-              <h3>Не удалось загрузить каталог</h3>
-              <p>Проверьте, что сервер запущен, и обновите страницу.</p>
-              <button type="button" className="btn btn--secondary" onClick={loadItems}>
-                Повторить
-              </button>
-            </div>
-          )}
+              <label className="filter-field">
+                <span className="filter-label">Поиск</span>
+                <input
+                  className="filter-input"
+                  type="search"
+                  placeholder="Название или артикул"
+                  value={filters.search}
+                  onChange={(event) => updateFilter('search', event.target.value)}
+                />
+              </label>
 
-          {status === 'ready' && items.length === 0 && (
-            <div className="state-card">
-              <span className="state-card__icon" aria-hidden="true">
-                <PackageIcon />
-              </span>
-              <h3>Каталог пуст</h3>
-              <p>Пока нет ни одной детали. Добавьте товары в базу данных.</p>
-            </div>
-          )}
-
-          {status === 'ready' && items.length > 0 && (
-            <div className="catalog-grid">
-              {items.map((item) => (
-                <article className="part-card" key={item.i_item_ID}>
-                  <div className="part-card__top">
-                    <span className="part-card__article">{item.i_number}</span>
-                    <span className="part-card__icon" aria-hidden="true">
-                      <PackageIcon />
-                    </span>
-                  </div>
-
-                  <h2 className="part-card__title">{item.i_name}</h2>
-
-                  <div className="part-card__meta">
-                    <span>Поставлено: {item.total_supplied} шт.</span>
-                  </div>
-
-                  <div className="part-card__footer">
-                    <span className="part-card__price">{formatMoney(item.current_price)}</span>
-                    <button type="button" className="btn-cart">
-                      <CartIcon />
-                      <span>В корзину</span>
+              <div className="filter-group">
+                <span className="filter-label">Категория</span>
+                <div className="chip-list">
+                  <button
+                    type="button"
+                    className={`chip${filters.categoryId === '' ? ' chip--active' : ''}`}
+                    onClick={() => updateFilter('categoryId', '')}
+                  >
+                    Все
+                  </button>
+                  {categories.map((category) => (
+                    <button
+                      key={category.category_id}
+                      type="button"
+                      className={`chip${
+                        filters.categoryId === String(category.category_id)
+                          ? ' chip--active'
+                          : ''
+                      }`}
+                      onClick={() => updateFilter('categoryId', String(category.category_id))}
+                    >
+                      {category.name}
                     </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
+                  ))}
+                </div>
+              </div>
+
+              <label className="filter-field">
+                <span className="filter-label">Марка автомобиля</span>
+                <select
+                  className="filter-select"
+                  value={filters.brandId}
+                  onChange={(event) => updateFilter('brandId', event.target.value)}
+                >
+                  <option value="">Все марки</option>
+                  {brands.map((brand) => (
+                    <option key={brand.brand_id} value={String(brand.brand_id)}>
+                      {brand.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="filter-field">
+                <span className="filter-label">Модель</span>
+                <select
+                  className="filter-select"
+                  value={filters.modelId}
+                  onChange={(event) => updateFilter('modelId', event.target.value)}
+                  disabled={!filters.brandId}
+                >
+                  <option value="">
+                    {filters.brandId ? 'Все модели' : 'Сначала выберите марку'}
+                  </option>
+                  {models.map((model) => (
+                    <option key={model.model_id} value={String(model.model_id)}>
+                      {model.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="filter-field">
+                <span className="filter-label">Сортировка</span>
+                <select
+                  className="filter-select"
+                  value={filters.sort}
+                  onChange={(event) => updateFilter('sort', event.target.value)}
+                >
+                  {SORT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </aside>
+
+            <section className="catalog-results" aria-live="polite">
+              <div className="catalog-results__bar">
+                <span>
+                  {status === 'ready'
+                    ? `${items.length} ${pluralize(
+                        items.length,
+                        'деталь',
+                        'детали',
+                        'деталей'
+                      )}`
+                    : 'Загрузка…'}
+                </span>
+              </div>
+
+              {status === 'loading' && <CatalogSkeleton />}
+
+              {status === 'error' && (
+                <div className="state-card state-card--error">
+                  <span className="state-card__icon" aria-hidden="true">
+                    <AlertIcon />
+                  </span>
+                  <h3>Не удалось загрузить каталог</h3>
+                  <p>Проверьте, что сервер запущен, и попробуйте ещё раз.</p>
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    onClick={() => setReloadToken((token) => token + 1)}
+                  >
+                    Повторить
+                  </button>
+                </div>
+              )}
+
+              {status === 'ready' && items.length === 0 && (
+                <div className="state-card">
+                  <span className="state-card__icon" aria-hidden="true">
+                    <PackageIcon />
+                  </span>
+                  <h3>Ничего не найдено</h3>
+                  <p>Попробуйте изменить фильтры или сбросить их.</p>
+                  {hasActiveFilters && (
+                    <button type="button" className="btn btn--secondary" onClick={resetFilters}>
+                      Сбросить фильтры
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {status === 'ready' && items.length > 0 && (
+                <div className="catalog-grid">
+                  {items.map((item) => {
+                    const compatible = item.compatible_models || [];
+                    const visible = compatible.slice(0, 2);
+                    const extra = compatible.length - visible.length;
+
+                    return (
+                      <article className="part-card" key={item.i_item_ID}>
+                        <div className="part-card__top">
+                          <span className="part-card__article">{item.i_number}</span>
+                          <span className="part-card__category">{item.category_name || 'Без категории'}</span>
+                        </div>
+
+                        <h2 className="part-card__title">
+                          <Link to={`/items/${item.i_item_ID}`}>{item.i_name}</Link>
+                        </h2>
+
+                        <div className="part-card__compat">
+                          {compatible.length > 0 ? (
+                            <>
+                              <span className="part-card__compat-label">Подходит:</span>{' '}
+                              {visible.join(', ')}
+                              {extra > 0 && (
+                                <span className="part-card__compat-more"> +{extra}</span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="part-card__compat-label">Совместимость уточняется</span>
+                          )}
+                        </div>
+
+                        <div className="part-card__meta">
+                          <span className="part-card__price">{priceRange(item)}</span>
+                          {item.best_quality_grade && (
+                            <span className={qualityClass(item.best_quality_grade)}>
+                              {item.best_quality_grade}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="part-card__footer">
+                          <span className="part-card__offers">
+                            {item.offers_count}{' '}
+                            {pluralize(
+                              item.offers_count,
+                              'предложение',
+                              'предложения',
+                              'предложений'
+                            )}
+                          </span>
+                          <Link className="btn-detail" to={`/items/${item.i_item_ID}`}>
+                            Подробнее
+                          </Link>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       </main>
 
@@ -124,7 +412,7 @@ export default function Dashboard() {
 function CatalogSkeleton() {
   return (
     <div className="catalog-grid" aria-hidden="true">
-      {[0, 1, 2, 3].map((item) => (
+      {[0, 1, 2, 3, 4, 5].map((item) => (
         <div className="part-card part-card--skeleton" key={item}>
           <span className="skeleton skeleton--article" />
           <span className="skeleton skeleton--line" />

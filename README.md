@@ -1,16 +1,28 @@
 # АвтоДеталь
 
 Курсовая работа: веб-приложение **магазина автозапчастей** с регистрацией пользователей,
-авторизацией по JWT и разграничением доступа по ролям (`user` / `admin`).
+авторизацией по JWT, подбором деталей по автомобилю, категориями, предложениями
+поставщиков с разным качеством, корзиной и оформлением заказов.
 
-Предметная область: **поставщики, детали (товары), поставки и история цен**.
-Пользователь видит каталог деталей с актуальной ценой и остатком, справочник поставщиков
-и журнал поставок.
+Предметная область: **поставщики, детали, совместимость с марками/моделями авто,
+поставки, история цен, предложения поставщиков, корзина и заказы**.
 
 Стек: **Node.js 16 + Express 4 + SQLite (better-sqlite3)** на сервере и
 **React 18 + Vite 4 + React Router 6 + Axios** на клиенте. Дизайн — минимализм в
 тёмно-синем (`#1e293b`) и акцентном синем (`#3b82f6`), фон приложения `#f8fafc`,
 системный шрифт, без внешних CDN и тяжёлых CSS-фреймворков.
+
+## Функционал
+
+- регистрация и вход, JWT-авторизация, роли `user` / `admin`;
+- каталог запчастей с поиском, фильтрами по категории, марке и модели автомобиля;
+- сортировка каталога: по названию, по возрастанию/убыванию цены, по качеству;
+- карточка детали: совместимые марки/модели и все предложения поставщиков;
+- качество запчастей (`OEM` / `Original` / `Premium` / `Analog` / `Economy`),
+  цена, наличие и срок поставки по каждому предложению;
+- корзина с изменением количества и подсчётом итога;
+- оформление заказа и история заказов пользователя;
+- справочники поставщиков и истории поставок.
 
 ---
 
@@ -61,12 +73,10 @@ Java, Docker, Gradle и Maven **не используются**.
   он запускается на High Sierra 10.13.
 - Установка использует `prebuild-install` и скачивает бинарник с GitHub Releases —
   **компилятор и Xcode CLI Tools не нужны**.
-- Версия 9.0.0 и новее официально прекратила поддержку Node 16 (EOL), поэтому мы остаёмся
-  на 8.7.0.
 
 > Альтернатива: `sqlite3@5.1.7` тоже имеет N-API prebuilt `napi-v6-darwin-x64`
-> (минимум macOS 10.7). Он совместим, но у него асинхронный API — при переходе на него
-> придётся переписать обращения к БД в `server/src/db.js` и в маршрутах.
+> (минимум macOS 10.7), но у него асинхронный API — при переходе придётся переписать
+> обращения к БД в `server/src/db.js` и маршрутах.
 
 ---
 
@@ -76,36 +86,37 @@ Java, Docker, Gradle и Maven **не используются**.
 coursework/
 ├── server/
 │   ├── src/
-│   │   ├── index.js              # точка входа Express, CORS, роуты
+│   │   ├── index.js              # Express, CORS, роуты
 │   │   ├── config.js             # чтение .env, пути, секреты
 │   │   ├── db.js                 # открытие SQLite + прогон миграций
 │   │   ├── routes/
 │   │   │   ├── auth.js           # register / login / me
-│   │   │   └── shop.js           # items / providers / deliveries / price-history
-│   │   ├── middleware/
-│   │   │   └── auth.js           # проверка JWT
+│   │   │   └── shop.js           # каталог, корзина, заказы, справочники
+│   │   ├── middleware/auth.js    # проверка JWT
 │   │   ├── migrations/
 │   │   │   ├── 001_init.sql      # users
-│   │   │   └── 002_shop.sql      # provider, items, deliveries, price_history + сиды
+│   │   │   ├── 002_shop.sql      # provider, items, deliveries, price_history
+│   │   │   └── 003_shop_v2.sql   # марки, модели, категории, совместимость, offers, cart, orders
 │   │   └── scripts/
-│   │       └── makeAdmin.js      # выдача роли admin по email
+│   │       ├── seed.js           # идемпотентный seed больших данных
+│   │       └── makeAdmin.js      # выдача роли admin
 │   ├── package.json
 │   └── .env.example
 ├── client/
 │   ├── src/
 │   │   ├── main.jsx
-│   │   ├── App.jsx               # роуты: /, /providers, /deliveries
-│   │   ├── pages/                # Login, Register, Dashboard(каталог), Providers, Deliveries
+│   │   ├── App.jsx               # /, /items/:id, /cart, /orders, /providers, /deliveries
+│   │   ├── pages/                # Login, Register, Dashboard, ItemPage, Cart, Orders, Providers, Deliveries
 │   │   ├── components/           # Navbar, AuthLayout, Toast, TextField и др.
-│   │   ├── context/              # AuthContext, ToastContext
+│   │   ├── context/              # AuthContext, CartContext, ToastContext
 │   │   ├── api/                  # axios, shop.js, auth, ошибки
-│   │   ├── constants/            # роли, ключ токена
-│   │   ├── utils/                # форматирование дат/цен, инициалы
+│   │   ├── constants/            # роли, качество, ключ токена
+│   │   ├── utils/                # форматирование цен/дат, склонения
 │   │   └── styles/               # tokens, base, components, auth, dashboard, shop
 │   ├── package.json
 │   └── vite.config.js
-├── setup.sh                       # автоустановка с чистой машины
-├── .nvmrc                         # Node 16.20.2
+├── setup.sh
+├── .nvmrc
 ├── .gitignore
 └── README.md
 ```
@@ -137,6 +148,7 @@ npm -v         # 8.19.4
 # 2. Сервер
 cd server
 npm install
+npm run seed               # заполнить БД большими тестовыми данными
 cp .env.example .env       # затем отредактируйте JWT_SECRET
 npm run dev
 
@@ -148,8 +160,8 @@ npm run dev
 
 Откройте **http://localhost:5173**.
 
-> Vite проксирует `/api` на `http://localhost:5000`, поэтому отдельно настраивать
-> CORS-адрес не нужно.
+> `npm run seed` можно запускать повторно: при наличии предложений он пишет
+> `seed already applied` и ничего не меняет.
 
 ---
 
@@ -181,37 +193,32 @@ JWT_EXPIRES_IN=7d
 ## 6. API
 
 Базовый URL: `http://localhost:5000` (или через прокси `/api` на `5173`).
+Все `/api/shop/*` защищены JWT (`Authorization: Bearer <token>`).
+Ответы каталога/корзины/заказов: `{ "data": ... }`, ошибки: `{ "error": "..." }`.
 
-| Метод | Путь | Доступ | Описание |
-| --- | --- | --- | --- |
-| `GET` | `/api/health` | открытый | Проверка, что сервер жив |
-| `POST` | `/api/auth/register` | открытый | `{ email, username, password }` → `{ token, user }` |
-| `POST` | `/api/auth/login` | открытый | `{ email, password }` → `{ token, user }` |
-| `GET` | `/api/auth/me` | Bearer JWT | Текущий пользователь |
-| `GET` | `/api/shop/items` | Bearer JWT | Все детали + `current_price` + `total_supplied` |
-| `GET` | `/api/shop/providers` | Bearer JWT | Все поставщики |
-| `GET` | `/api/shop/deliveries` | Bearer JWT | Все поставки с join по поставщику и детали |
-| `GET` | `/api/shop/price-history/:itemId` | Bearer JWT | История цен конкретной детали |
+| Метод | Путь | Описание |
+| --- | --- | --- |
+| `GET` | `/api/health` | Проверка, что сервер жив |
+| `POST` | `/api/auth/register` | `{ email, username, password }` → `{ token, user }` |
+| `POST` | `/api/auth/login` | `{ email, password }` → `{ token, user }` |
+| `GET` | `/api/auth/me` | Текущий пользователь |
+| `GET` | `/api/shop/brands` | Марки авто |
+| `GET` | `/api/shop/models?brandId=1` | Модели (опционально по марке) |
+| `GET` | `/api/shop/categories` | Категории запчастей |
+| `GET` | `/api/shop/items` | Каталог: `brandId`, `modelId`, `categoryId`, `search`, `sort` |
+| `GET` | `/api/shop/items/:id` | Деталь + совместимые модели + предложения |
+| `GET` | `/api/shop/cart` | Корзина текущего пользователя |
+| `POST` | `/api/shop/cart` | `{ offer_id, quantity? }` — добавить/увеличить |
+| `PATCH` | `/api/shop/cart/:id` | `{ quantity }`, `0` — удалить |
+| `DELETE` | `/api/shop/cart/:id` | Удалить позицию |
+| `DELETE` | `/api/shop/cart` | Очистить корзину |
+| `POST` | `/api/shop/orders` | Оформить заказ из корзины |
+| `GET` | `/api/shop/orders` | Заказы текущего пользователя |
+| `GET` | `/api/shop/providers` | Поставщики |
+| `GET` | `/api/shop/deliveries` | История поставок |
+| `GET` | `/api/shop/price-history/:itemId` | История цен детали |
 
-`/api/shop/items` возвращает для каждой детали:
-
-- `current_price` — цена из самой свежей поставки (подзапрос по `d_date DESC`);
-- `total_supplied` — суммарное поставленное количество.
-
-Пример проверки через curl:
-
-```bash
-curl -s http://localhost:5000/api/health
-
-TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/register \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"user@example.com","username":"user","password":"password123"}' \
-  | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>process.stdout.write(JSON.parse(d).token))')
-
-curl -s http://localhost:5000/api/shop/items     -H "Authorization: Bearer $TOKEN"
-curl -s http://localhost:5000/api/shop/providers -H "Authorization: Bearer $TOKEN"
-curl -s http://localhost:5000/api/shop/deliveries -H "Authorization: Bearer $TOKEN"
-```
+Сортировка каталога (`sort`): `name_asc`, `price_asc`, `price_desc`, `quality_desc`.
 
 ---
 
@@ -219,136 +226,136 @@ curl -s http://localhost:5000/api/shop/deliveries -H "Authorization: Bearer $TOK
 
 - Файл: `server/database.sqlite` (создаётся при старте, если его нет).
 - Миграции лежат в `server/src/migrations/` и применяются **автоматически** при запуске.
-- Имена файлов нумеруются и применяются по порядку.
-- Таблица `schema_migrations` хранит уже применённые файлы, поэтому повторные миграции
-  не выполняются.
-
-Таблицы:
+- Таблица `schema_migrations` хранит уже применённые файлы.
 
 | Таблица | Назначение |
 | --- | --- |
 | `users` | Пользователи (email, username, password_hash, role) |
-| `provider` | Поставщики: `p_user_ID`, `p_name`, `p_address`, `p_phone` |
-| `items` | Детали: `i_item_ID`, `i_name`, `i_number` (уникальный артикул) |
-| `deliveries` | Поставки: дата, поставщик, деталь, количество, цена |
-| `price_history` | История цен детали: старая и новая цена, дата |
-
-Связи: `deliveries` ссылается на `provider` и `items`, `price_history` — на `items`
-(всё с `ON DELETE CASCADE`). Индексы созданы по внешним ключам.
-
-### Как расширить схему позже
-
-1. Добавьте файл `server/src/migrations/003_*.sql` с новыми таблицами/столбцами.
-2. Обновите маршруты в `server/src/routes/shop.js`.
-3. При необходимости добавьте функции в `client/src/api/shop.js` и страницы.
-4. Перезапустите сервер — новая миграция применится автоматически.
+| `provider` | Поставщики |
+| `items` | Детали: название, уникальный артикул, `category_id` |
+| `deliveries` | История поставок (из первой итерации) |
+| `price_history` | История изменения цен |
+| `car_brands` | Марки автомобилей |
+| `car_models` | Модели автомобилей (год от/до) |
+| `categories` | Категории запчастей |
+| `item_compatibility` | Совместимость детали с моделями (many-to-many) |
+| `part_offers` | Предложения поставщиков: цена, качество, наличие, срок |
+| `cart_items` | Корзина пользователя |
+| `orders` | Заказы |
+| `order_items` | Позиции заказов со снапшотом цены |
 
 ---
 
 ## 8. Тестовые данные
 
-Миграция `002_shop.sql` засевает базу демо-данными (только в пустые таблицы):
+`server/src/scripts/seed.js` заполняет базу (идемпотентно, одной транзакцией):
 
-- **4 поставщика**: ООО «Деталь-Плюс», ИП Иванов А.С., ЗАО «ТехноКом», ООО «Ресурс-Снаб».
-- **4 детали**: ремень ГРМ, масляный фильтр, свеча зажигания, тормозные колодки.
-- **5 поставок** с датами `2025-01-10 … 2025-02-10`, количеством и ценой.
+- **12 марок** (Lada, Toyota, Volkswagen, BMW, Mercedes-Benz, Kia, Hyundai, Ford,
+  Renault, Nissan, Skoda, Mazda);
+- **36 моделей** (по 3 на марку);
+- **10 категорий** (Двигатель, Тормозная система, Подвеска, Фильтры, Электрика,
+  Кузов, Трансмиссия, Масла и жидкости, Охлаждение, Рулевое управление);
+- **86 деталей**;
+- **10 поставщиков** (4 из первой итерации + 6 новых);
+- **336 связей** совместимости деталь ↔ модель;
+- **339 предложений** поставщиков (3–5 на деталь) с разными ценами и качеством.
 
-Таблица `price_history` остаётся пустой — она заполняется, когда у детали меняется цена
-(в текущем MVP изменение цен не реализовано).
+Существующие 5 записей в `deliveries` (история поставок из первой итерации) сохраняются.
 
 ---
 
-## 9. Роли и админ
+## 9. Качество запчастей
 
-При регистрации все пользователи получают роль `user`.
+| Grade | Балл | Значение | Цвет бейджа |
+| --- | --- | --- | --- |
+| `OEM` | 5 | Заводской оригинал — эталон качества | `#16a34a` |
+| `Original` | 4 | Оригинальная деталь от поставщика конвейера | `#2563eb` |
+| `Premium` | 3 | Улучшенный аналог с повышенным ресурсом | `#7c3aed` |
+| `Analog` | 2 | Качественный аналог | `#ea580c` |
+| `Economy` | 1 | Бюджетный вариант | `#64748b` |
 
-Чтобы сделать существующего пользователя администратором:
+Внутри одной детали цена `OEM` примерно в 3–4 раза выше `Economy` — это видно на
+странице детали при сортировке предложений по цене.
+
+---
+
+## 10. Роли и админ
+
+При регистрации все пользователи получают роль `user`. Роль отображается в навбаре.
 
 ```bash
 cd server
 npm run make-admin -- user@example.com
 ```
 
-Роль показывается в навбаре после входа. Функциональных различий для `admin` в магазине
-сейчас нет — роль заложена в схему БД для будущего разграничения доступа.
+Функциональных различий для `admin` в магазине сейчас нет — роль заложена в схему БД
+для будущего разграничения доступа.
 
 ---
 
-## 10. Если что-то не ставится на macOS 10.13
+## 11. Если что-то не ставится на macOS 10.13
 
-### 10.1. `node-gyp`, `python2`, `gyp ERR!`
+### 11.1. `node-gyp`, `python2`, `gyp ERR!`
 
-Эти ошибки возникают, когда npm пытается собрать нативный модуль из исходников.
-Для `better-sqlite3@8.7.0` компиляция **не должна** запускаться, потому что используется
-готовый бинарник. Если вы всё же видите `gyp`:
+Для `better-sqlite3@8.7.0` компиляция **не должна** запускаться: используется готовый
+бинарник. Если вы видите `gyp`, проверьте, что ставится именно нужная версия:
 
 ```bash
-# Убедиться, что ставится именно нужная версия
 cd server
 npm install better-sqlite3@8.7.0
 ```
 
-Если npm всё равно пытается собрать — обычно это значит, что prebuilt не скачался
-(см. 10.2) или используется неверная архитектура Node (не x64).
-
-### 10.2. Не скачался prebuilt-бинарник
-
-Проверьте доступ к GitHub Releases:
+### 11.2. Не скачался prebuilt-бинарник
 
 ```bash
 curl -I https://github.com/WiseLibs/better-sqlite3/releases/download/v8.7.0/better-sqlite3-v8.7.0-node-v93-darwin-x64.tar.gz
 ```
 
-Если сети нет во время установки, установите зависимости на машине с интернетом, а потом
-перенесите папки `server/node_modules` и `client/node_modules` вместе с `package-lock.json`.
-После `npm install` во время работы приложения **никаких загрузок не происходит** — всё
-работает офлайн.
+Если сети нет во время установки, установите зависимости на машине с интернетом и
+перенесите `server/node_modules`, `client/node_modules` и `package-lock.json`.
+После `npm install` приложение работает офлайн.
 
-### 10.3. Старый `npm` и TLS
+### 11.3. Старый `npm` и TLS
 
-Node 16.20.2 идёт с npm 8.19.4, который поддерживает современные TLS-сертификаты npm-реестра.
-Если на High Sierra возникают ошибки `ECONNREFUSED`/`certificate`, обновите `ca-certificates`
-или запустите:
+Обновите `ca-certificates` или временно выполните `npm config set strict-ssl false`
+(только для отладки).
 
-```bash
-npm config set strict-ssl false   # только временно, для отладки
-```
+### 11.4. Нет Xcode Command Line Tools
 
-### 10.4. Нет Xcode Command Line Tools
+Для проекта они не требуются. Если macOS просит их установить — npm зачем-то пошёл
+в `node-gyp`; остановите установку и проверьте пункт 11.1.
 
-Для проекта они не требуются (компиляция не используется). Если macOS предложит установить
-их — это признак того, что npm зачем-то пошёл в `node-gyp`. Остановите установку и проверьте
-пункт 10.1.
+### 11.5. Запасной вариант без нативной сборки
 
-### 10.5. Запасной вариант без нативной сборки
-
-Если `better-sqlite3` на конкретной машине категорически не заводится, можно перейти на
-`sqlite3@5.1.7` (тоже с prebuilt `napi-v6-darwin-x64`). Это потребует переписать обращения
+Можно перейти на `sqlite3@5.1.7` (prebuilt `napi-v6-darwin-x64`) и переписать обращения
 к БД на асинхронный API в `server/src/db.js` и маршрутах.
 
 ---
 
-## 11. Чек-лист проверки
+## 12. Чек-лист проверки
 
 1. `node -v` показывает `v16.20.2` (или другую 16.x).
 2. `cd server && npm install` завершился без `gyp`/`node-gyp`.
-3. `cd server && npm run dev` вывел `API запущено: http://localhost:5000` и применил миграции.
-4. Появился файл `server/database.sqlite`.
-5. `curl http://localhost:5000/api/health` → `{"status":"ok",...}`.
-6. Зарегистрироваться через `/api/auth/register` → в ответе `token` и `user`.
-7. С токеном: `GET /api/shop/items`, `/providers`, `/deliveries` → непустые массивы.
-8. `cd client && npm run build` — сборка без ошибок.
-9. Открыть `http://localhost:5173` → форма входа → войти → каталог деталей.
-10. Пункты меню «Каталог», «Поставщики», «История поставок» открываются и показывают данные.
+3. `cd server && npm run seed` → `seed applied`; повторный запуск → `seed already applied`.
+4. `cd server && npm run dev` вывел `API запущено: http://localhost:5000`, миграции 001–003 применены.
+5. `GET /api/health` → `{"status":"ok",...}`.
+6. С токеном `GET /api/shop/items?brandId=1&sort=price_asc` возвращает детали по возрастанию цены.
+7. `GET /api/shop/items/:id` возвращает `offers` с разными `quality_grade`.
+8. `POST /api/shop/cart` дважды с одним `offer_id` → `quantity` увеличивается.
+9. `POST /api/shop/orders` создаёт заказ; `GET /api/shop/cart` после этого пуст.
+10. `GET /api/shop/orders` показывает созданный заказ.
+11. `cd client && npm run build` — сборка без ошибок.
+12. Интерфейс: фильтры по марке/модели/категории/поиску, страница детали, корзина, заказы.
 
 ---
 
-## 12. Команды
+## 13. Команды
 
 ```bash
 # Сервер
 cd server
-npm run dev            # запуск API (без авто-перезагрузки — Node 16)
+npm run dev            # запуск API
+npm run seed           # заполнить БД тестовыми данными (идемпотентно)
 npm run make-admin -- user@example.com
 
 # Клиент
@@ -357,6 +364,3 @@ npm run dev            # dev-сервер Vite
 npm run build          # продакшн-сборка (target: safari13)
 npm run preview        # предпросмотр сборки
 ```
-
-Скрипт `npm run dev` сервера — это просто `node src/index.js` (Node 16 не имеет стабильного
-`--watch`), поэтому после правок сервер нужно перезапустить.

@@ -26,13 +26,16 @@ export function formatDate(value) {
     return '—';
   }
 
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+  const text = String(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
 
   if (match) {
     return `${match[3]}.${match[2]}.${match[1]}`;
   }
 
-  const date = new Date(value);
+  // SQLite отдаёт datetime как 'YYYY-MM-DD HH:MM:SS'; Safari плохо парсит пробел.
+  const normalized = text.indexOf(' ') !== -1 ? text.replace(' ', 'T') : text;
+  const date = new Date(normalized);
 
   if (Number.isNaN(date.getTime())) {
     return '—';
@@ -57,4 +60,34 @@ export function formatMoney(value) {
     currency: 'RUB',
     minimumFractionDigits: 2
   }).format(number);
+}
+
+export function formatPrice(value) {
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) {
+    return '—';
+  }
+
+  return new Intl.NumberFormat('ru-RU', {
+    style: 'currency',
+    currency: 'RUB',
+    maximumFractionDigits: 0
+  }).format(number);
+}
+
+export function pluralize(count, one, few, many) {
+  const number = Math.abs(Number(count) || 0);
+  const mod10 = number % 10;
+  const mod100 = number % 100;
+
+  if (mod10 === 1 && mod100 !== 11) {
+    return one;
+  }
+
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return few;
+  }
+
+  return many;
 }

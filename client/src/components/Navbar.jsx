@@ -1,6 +1,7 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { getInitials, roleLabel } from '../utils/format';
 import { LogoutIcon } from './icons';
@@ -11,6 +12,7 @@ const navLinkClass = ({ isActive }) =>
 
 export default function Navbar() {
   const { user, logout } = useAuth();
+  const { count } = useCart();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -30,6 +32,13 @@ export default function Navbar() {
         <nav className="navbar__nav" aria-label="Основная навигация">
           <NavLink to="/" end className={navLinkClass}>
             Каталог
+          </NavLink>
+          <NavLink to="/cart" className={navLinkClass}>
+            Корзина
+            {count > 0 && <span className="navbar__badge">{count}</span>}
+          </NavLink>
+          <NavLink to="/orders" className={navLinkClass}>
+            Заказы
           </NavLink>
           <NavLink to="/providers" className={navLinkClass}>
             Поставщики

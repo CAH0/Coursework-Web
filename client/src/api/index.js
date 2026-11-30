@@ -12,6 +12,6 @@ export const authApi = {
   }
 };
 
-export { getItems, getProviders, getDeliveries, getPriceHistory } from './shop';
+export * from './shop';
 
 export default api;
