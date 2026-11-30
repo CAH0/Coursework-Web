@@ -28,7 +28,7 @@ export default function Logo({ variant = 'dark' }) {
         <circle cx="14.5" cy="25.5" r="0.9" fill="#3b82f6" />
         <circle cx="24.5" cy="25.5" r="0.9" fill="#3b82f6" />
       </svg>
-      <span className="logo__wordmark">Автопаспорт</span>
+      <span className="logo__wordmark">АвтоДеталь</span>
     </span>
   );
 }

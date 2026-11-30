@@ -8,7 +8,7 @@ export default function AuthLayout({ children }) {
     <div className="auth-shell">
       <aside className="auth-aside">
         <div className="auth-aside__head">
-          <Link to="/" className="auth-aside__brand" aria-label="Автопаспорт — на главную">
+          <Link to="/" className="auth-aside__brand" aria-label="АвтоДеталь — на главную">
             <Logo variant="light" />
           </Link>
         </div>
@@ -16,21 +16,21 @@ export default function AuthLayout({ children }) {
         <div className="auth-aside__content">
           <span className="auth-aside__badge">
             <span className="auth-aside__dot" aria-hidden="true" />
-            Личный реестр
+            Магазин автозапчастей
           </span>
           <h1>
-            Ваши автомобили.
+            Запчасти для вашего автомобиля.
             <br />
-            Под надёжным замком.
+            В одном месте.
           </h1>
-          <p>Данные о машинах — в одном защищённом месте, доступном только вам.</p>
+          <p>Поставщики, детали, поставки и история цен — под защитой вашего аккаунта.</p>
         </div>
 
         <div className="auth-aside__art" aria-hidden="true">
           <CarIllustration variant="default" />
         </div>
 
-        <p className="auth-aside__foot">© 2026 Автопаспорт</p>
+        <p className="auth-aside__foot">© 2026 АвтоДеталь</p>
       </aside>
 
       <main className="auth-main">

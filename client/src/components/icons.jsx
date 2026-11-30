@@ -153,3 +153,31 @@ export function ArrowRightIcon(props) {
     </svg>
   );
 }
+
+export function CartIcon(props) {
+  return (
+    <svg {...base} {...props}>
+      <circle cx="9" cy="20" r="1.6" />
+      <circle cx="17" cy="20" r="1.6" />
+      <path d="M3 4h2l2.4 12h11.2L21 7H6" />
+    </svg>
+  );
+}
+
+export function PackageIcon(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M21 8 12 3 3 8v8l9 5 9-5V8Z" />
+      <path d="M3 8l9 5 9-5M12 13v8" />
+    </svg>
+  );
+}
+
+export function BoxIcon(props) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M3 7l9-4 9 4v10l-9 4-9-4V7Z" />
+      <path d="M3 7l9 5 9-5M12 12v8" />
+    </svg>
+  );
+}

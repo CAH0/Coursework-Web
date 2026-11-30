@@ -1,10 +1,13 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { getInitials, roleLabel } from '../utils/format';
 import { LogoutIcon } from './icons';
 import Logo from './Logo';
+
+const navLinkClass = ({ isActive }) =>
+  `navbar__link${isActive ? ' navbar__link--active' : ''}`;
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -20,11 +23,21 @@ export default function Navbar() {
   return (
     <header className="navbar">
       <div className="navbar__inner">
-        <Link to="/" className="navbar__brand" aria-label="Автопаспорт — на главную">
+        <Link to="/" className="navbar__brand" aria-label="АвтоДеталь — на главную">
           <Logo />
         </Link>
 
-        <span className="navbar__section">Гараж</span>
+        <nav className="navbar__nav" aria-label="Основная навигация">
+          <NavLink to="/" end className={navLinkClass}>
+            Каталог
+          </NavLink>
+          <NavLink to="/providers" className={navLinkClass}>
+            Поставщики
+          </NavLink>
+          <NavLink to="/deliveries" className={navLinkClass}>
+            История поставок
+          </NavLink>
+        </nav>
 
         <div className="navbar__user">
           <div className="navbar__avatar" aria-hidden="true">
@@ -34,7 +47,12 @@ export default function Navbar() {
             <span className="navbar__name">{user ? user.username : ''}</span>
             <span className="navbar__role">{user ? roleLabel(user.role) : ''}</span>
           </div>
-          <button type="button" className="logout-btn" onClick={handleLogout}>
+          <button
+            type="button"
+            className="logout-btn"
+            onClick={handleLogout}
+            aria-label="Выйти"
+          >
             <LogoutIcon />
             <span>Выйти</span>
           </button>

@@ -11,6 +11,7 @@ import './styles/base.css';
 import './styles/components.css';
 import './styles/auth.css';
 import './styles/dashboard.css';
+import './styles/shop.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

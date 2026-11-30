@@ -12,13 +12,6 @@ export const authApi = {
   }
 };
 
-export const carsApi = {
-  list() {
-    return api.get('/cars').then((response) => response.data);
-  },
-  create(payload) {
-    return api.post('/cars', payload).then((response) => response.data);
-  }
-};
+export { getItems, getProviders, getDeliveries, getPriceHistory } from './shop';
 
 export default api;

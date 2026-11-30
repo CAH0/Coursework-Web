@@ -10,16 +10,4 @@ CREATE TABLE users (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Заготовка таблицы автомобилей. Поля будут уточнены отдельной миграцией.
-CREATE TABLE cars (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  brand TEXT,
-  model TEXT,
-  year INTEGER,
-  owner_id INTEGER NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY (owner_id) REFERENCES users (id) ON DELETE CASCADE
-);
-
-CREATE INDEX idx_cars_owner_id ON cars (owner_id);
 CREATE INDEX idx_users_role ON users (role);

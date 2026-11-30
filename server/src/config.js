@@ -13,7 +13,9 @@ if (isProduction && !process.env.JWT_SECRET) {
   process.exit(1);
 }
 
-const configuredOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+const configuredOrigins = (
+  process.env.CLIENT_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173'
+)
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);

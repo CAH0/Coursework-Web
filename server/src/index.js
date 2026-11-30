@@ -6,7 +6,7 @@ const cors = require('cors');
 const config = require('./config');
 const db = require('./db');
 const authRoutes = require('./routes/auth');
-const carRoutes = require('./routes/cars');
+const shopRoutes = require('./routes/shop');
 
 const app = express();
 
@@ -14,12 +14,13 @@ app.disable('x-powered-by');
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || config.clientOrigins.indexOf(origin) !== -1) {
+      if (!origin || config.clientOrigins.includes(origin)) {
         return callback(null, true);
       }
 
       return callback(new Error('CORS: источник не разрешён.'));
-    }
+    },
+    credentials: true
   })
 );
 app.use(express.json({ limit: '100kb' }));
@@ -29,7 +30,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
-app.use('/api/cars', carRoutes);
+app.use('/api/shop', shopRoutes);
 
 app.use('/api', (req, res) => {
   res.status(404).json({ message: 'Маршрут API не найден.' });

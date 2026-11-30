@@ -20,9 +20,16 @@ export function roleLabel(role) {
   return ROLE_LABELS[role] || role;
 }
 
+// Поддерживает и 'YYYY-MM-DD' (дата поставки), и полный timestamp (created_at).
 export function formatDate(value) {
   if (!value) {
     return '—';
+  }
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+
+  if (match) {
+    return `${match[3]}.${match[2]}.${match[1]}`;
   }
 
   const date = new Date(value);
@@ -38,22 +45,16 @@ export function formatDate(value) {
   }).format(date);
 }
 
-export function carNoun(count) {
-  const n = Number(count) || 0;
-  const mod10 = n % 10;
-  const mod100 = n % 100;
+export function formatMoney(value) {
+  const number = Number(value);
 
-  if (mod10 === 1 && mod100 !== 11) {
-    return 'автомобиль';
+  if (!Number.isFinite(number)) {
+    return '—';
   }
 
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-    return 'автомобиля';
-  }
-
-  return 'автомобилей';
-}
-
-export function pluralizeCars(count) {
-  return `${Number(count) || 0} ${carNoun(count)}`;
+  return new Intl.NumberFormat('ru-RU', {
+    style: 'currency',
+    currency: 'RUB',
+    minimumFractionDigits: 2
+  }).format(number);
 }
