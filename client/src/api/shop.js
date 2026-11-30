@@ -15,7 +15,10 @@ export function getCategories() {
 }
 
 export function getItems(params) {
-  return api.get('/shop/items', { params }).then(unwrap);
+  return api.get('/shop/items', { params }).then((response) => ({
+    items: response.data.data,
+    total: response.data.total || 0
+  }));
 }
 
 export function getItem(itemId) {

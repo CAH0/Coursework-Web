@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { getApiMessage } from '../api/errors';
@@ -8,6 +8,8 @@ import Navbar from '../components/Navbar';
 import { qualityClass } from '../constants/quality';
 import { useToast } from '../context/ToastContext';
 import { formatPrice, pluralize } from '../utils/format';
+
+const PAGE_SIZE = 24;
 
 const INITIAL_FILTERS = {
   search: '',
@@ -23,6 +25,25 @@ const SORT_OPTIONS = [
   { value: 'price_desc', label: 'Сначала дорогие' },
   { value: 'quality_desc', label: 'Лучшее качество' }
 ];
+
+function buildParams(filters, offset) {
+  const params = { limit: PAGE_SIZE, offset: offset, sort: filters.sort };
+
+  if (filters.search.trim()) {
+    params.search = filters.search.trim();
+  }
+  if (filters.categoryId) {
+    params.categoryId = filters.categoryId;
+  }
+  if (filters.brandId) {
+    params.brandId = filters.brandId;
+  }
+  if (filters.modelId) {
+    params.modelId = filters.modelId;
+  }
+
+  return params;
+}
 
 function priceRange(item) {
   if (item.min_price === null || item.min_price === undefined) {
@@ -43,9 +64,12 @@ export default function Dashboard() {
   const [brands, setBrands] = useState([]);
   const [models, setModels] = useState([]);
   const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
   const [status, setStatus] = useState('loading');
+  const [loadingMore, setLoadingMore] = useState(false);
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [reloadToken, setReloadToken] = useState(0);
+  const requestRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -95,49 +119,60 @@ export default function Dashboard() {
     };
   }, [filters.brandId]);
 
+  const loadPage = useCallback(
+    async (offset, replace) => {
+      const requestId = requestRef.current + 1;
+      requestRef.current = requestId;
+
+      if (replace) {
+        setStatus('loading');
+        setLoadingMore(false);
+      } else {
+        setLoadingMore(true);
+      }
+
+      try {
+        const data = await getItems(buildParams(filters, offset));
+
+        if (requestRef.current !== requestId) {
+          return;
+        }
+
+        setItems((current) => (replace ? data.items : current.concat(data.items)));
+        setTotal(data.total);
+        setStatus('ready');
+      } catch (error) {
+        if (requestRef.current !== requestId) {
+          return;
+        }
+
+        if (replace) {
+          setStatus('error');
+        }
+
+        showToast(getApiMessage(error, 'Не удалось загрузить каталог.'), {
+          type: 'error'
+        });
+      } finally {
+        if (requestRef.current === requestId) {
+          setLoadingMore(false);
+        }
+      }
+    },
+    [filters, showToast]
+  );
+
   useEffect(() => {
-    let active = true;
+    requestRef.current += 1;
 
     const timer = setTimeout(() => {
-      setStatus('loading');
-
-      const params = { sort: filters.sort };
-
-      if (filters.search.trim()) {
-        params.search = filters.search.trim();
-      }
-      if (filters.categoryId) {
-        params.categoryId = filters.categoryId;
-      }
-      if (filters.brandId) {
-        params.brandId = filters.brandId;
-      }
-      if (filters.modelId) {
-        params.modelId = filters.modelId;
-      }
-
-      getItems(params)
-        .then((data) => {
-          if (active) {
-            setItems(data);
-            setStatus('ready');
-          }
-        })
-        .catch((error) => {
-          if (active) {
-            setStatus('error');
-            showToast(getApiMessage(error, 'Не удалось загрузить каталог.'), {
-              type: 'error'
-            });
-          }
-        });
+      loadPage(0, true);
     }, 250);
 
     return () => {
-      active = false;
       clearTimeout(timer);
     };
-  }, [filters, reloadToken, showToast]);
+  }, [filters, reloadToken, loadPage]);
 
   const updateFilter = useCallback((name, value) => {
     setFilters((current) => {
@@ -155,12 +190,22 @@ export default function Dashboard() {
     setFilters(INITIAL_FILTERS);
   }, []);
 
+  const handleLoadMore = useCallback(() => {
+    if (status !== 'ready' || loadingMore || items.length >= total) {
+      return;
+    }
+
+    loadPage(items.length, false);
+  }, [status, loadingMore, items.length, total, loadPage]);
+
   const hasActiveFilters =
     Boolean(filters.search) ||
     Boolean(filters.categoryId) ||
     Boolean(filters.brandId) ||
     Boolean(filters.modelId) ||
     filters.sort !== 'name_asc';
+
+  const hasMore = items.length < total;
 
   return (
     <div className="app-shell">
@@ -175,7 +220,7 @@ export default function Dashboard() {
               <p>Подбор по автомобилю, категории, цене и качеству.</p>
             </div>
             <div className="page-header__tools">
-              <span className="count-chip">{status === 'ready' ? items.length : '—'}</span>
+              <span className="count-chip">{status === 'ready' ? total : '—'}</span>
               <button
                 type="button"
                 className="icon-btn"
@@ -291,14 +336,7 @@ export default function Dashboard() {
             <section className="catalog-results" aria-live="polite">
               <div className="catalog-results__bar">
                 <span>
-                  {status === 'ready'
-                    ? `${items.length} ${pluralize(
-                        items.length,
-                        'деталь',
-                        'детали',
-                        'деталей'
-                      )}`
-                    : 'Загрузка…'}
+                  {status === 'ready' ? `Показано ${items.length} из ${total}` : 'Загрузка…'}
                 </span>
               </div>
 
@@ -337,64 +375,90 @@ export default function Dashboard() {
               )}
 
               {status === 'ready' && items.length > 0 && (
-                <div className="catalog-grid">
-                  {items.map((item) => {
-                    const compatible = item.compatible_models || [];
-                    const visible = compatible.slice(0, 2);
-                    const extra = compatible.length - visible.length;
+                <>
+                  <div className="catalog-grid">
+                    {items.map((item) => {
+                      const compatible = item.compatible_models || [];
+                      const visible = compatible.slice(0, 2);
+                      const extra = compatible.length - visible.length;
+                      const outOfStock = item.total_stock === 0;
 
-                    return (
-                      <article className="part-card" key={item.i_item_ID}>
-                        <div className="part-card__top">
-                          <span className="part-card__article">{item.i_number}</span>
-                          <span className="part-card__category">{item.category_name || 'Без категории'}</span>
-                        </div>
-
-                        <h2 className="part-card__title">
-                          <Link to={`/items/${item.i_item_ID}`}>{item.i_name}</Link>
-                        </h2>
-
-                        <div className="part-card__compat">
-                          {compatible.length > 0 ? (
-                            <>
-                              <span className="part-card__compat-label">Подходит:</span>{' '}
-                              {visible.join(', ')}
-                              {extra > 0 && (
-                                <span className="part-card__compat-more"> +{extra}</span>
-                              )}
-                            </>
-                          ) : (
-                            <span className="part-card__compat-label">Совместимость уточняется</span>
-                          )}
-                        </div>
-
-                        <div className="part-card__meta">
-                          <span className="part-card__price">{priceRange(item)}</span>
-                          {item.best_quality_grade && (
-                            <span className={qualityClass(item.best_quality_grade)}>
-                              {item.best_quality_grade}
+                      return (
+                        <article className="part-card" key={item.i_item_ID}>
+                          <div className="part-card__top">
+                            <span className="part-card__article">{item.i_number}</span>
+                            <span className="part-card__category">
+                              {item.category_name || 'Без категории'}
                             </span>
-                          )}
-                        </div>
+                          </div>
 
-                        <div className="part-card__footer">
-                          <span className="part-card__offers">
-                            {item.offers_count}{' '}
-                            {pluralize(
-                              item.offers_count,
-                              'предложение',
-                              'предложения',
-                              'предложений'
+                          <h2 className="part-card__title">
+                            <Link to={`/items/${item.i_item_ID}`}>{item.i_name}</Link>
+                          </h2>
+
+                          <div className="part-card__compat">
+                            {compatible.length > 0 ? (
+                              <>
+                                <span className="part-card__compat-label">Подходит:</span>{' '}
+                                {visible.join(', ')}
+                                {extra > 0 && (
+                                  <span className="part-card__compat-more"> +{extra}</span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="part-card__compat-label">
+                                Совместимость уточняется
+                              </span>
                             )}
-                          </span>
-                          <Link className="btn-detail" to={`/items/${item.i_item_ID}`}>
-                            Подробнее
-                          </Link>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
+                          </div>
+
+                          <div className="part-card__meta">
+                            <span className="part-card__price">{priceRange(item)}</span>
+                            <div className="part-card__badges">
+                              {item.best_quality_grade && (
+                                <span className={qualityClass(item.best_quality_grade)}>
+                                  {item.best_quality_grade}
+                                </span>
+                              )}
+                              {outOfStock && <span className="stock-badge">Нет в наличии</span>}
+                            </div>
+                          </div>
+
+                          <div className="part-card__footer">
+                            <span className="part-card__offers">
+                              {item.offers_count}{' '}
+                              {pluralize(
+                                item.offers_count,
+                                'предложение',
+                                'предложения',
+                                'предложений'
+                              )}
+                            </span>
+                            <Link className="btn-detail" to={`/items/${item.i_item_ID}`}>
+                              Подробнее
+                            </Link>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  {hasMore && (
+                    <div className="catalog-more">
+                      <button
+                        type="button"
+                        className="btn btn--secondary"
+                        onClick={handleLoadMore}
+                        disabled={loadingMore}
+                      >
+                        {loadingMore ? 'Загружаем…' : `Показать ещё ${PAGE_SIZE}`}
+                      </button>
+                      <span className="catalog-more__hint">
+                        Показано {items.length} из {total}
+                      </span>
+                    </div>
+                  )}
+                </>
               )}
             </section>
           </div>

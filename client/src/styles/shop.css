@@ -219,6 +219,28 @@
   margin-top: 12px;
 }
 
+.part-card__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.part-card__badges > * {
+  margin-left: 6px;
+}
+
+.stock-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .part-card__price {
   font-size: 15.5px;
   font-weight: 700;
@@ -257,6 +279,60 @@
 .btn-detail:hover {
   background: var(--accent);
   color: #ffffff;
+}
+
+.btn-cart {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 8px 18px -10px rgba(59, 130, 246, 0.8);
+  transition: background-color var(--transition), transform var(--transition);
+}
+
+.btn-cart:hover:not(:disabled) {
+  background: var(--accent-strong);
+  transform: translateY(-1px);
+}
+
+.btn-cart:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.btn-cart:disabled {
+  background: var(--muted-soft);
+  opacity: 0.65;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-cart svg {
+  margin-right: 6px;
+}
+
+.catalog-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 24px;
+}
+
+.catalog-more .btn {
+  min-width: 220px;
+}
+
+.catalog-more__hint {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
 /* ===== Бейджи качества ===== */

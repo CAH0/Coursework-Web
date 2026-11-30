@@ -59,13 +59,23 @@ export default function ItemPage() {
 
     const offers = data.offers.slice();
 
-    if (sort === 'price_asc') {
-      offers.sort((a, b) => a.price - b.price);
-    } else if (sort === 'price_desc') {
-      offers.sort((a, b) => b.price - a.price);
-    } else {
-      offers.sort((a, b) => b.quality_score - a.quality_score || a.price - b.price);
-    }
+    offers.sort((a, b) => {
+      const stockRank = (offer) => (offer.stock > 0 ? 0 : 1);
+      const rankDiff = stockRank(a) - stockRank(b);
+
+      if (rankDiff !== 0) {
+        return rankDiff;
+      }
+
+      if (sort === 'price_asc') {
+        return a.price - b.price;
+      }
+      if (sort === 'price_desc') {
+        return b.price - a.price;
+      }
+
+      return b.quality_score - a.quality_score || a.price - b.price;
+    });
 
     return offers;
   }, [data, sort]);
@@ -232,9 +242,13 @@ export default function ItemPage() {
                           onClick={() => handleAdd(offer)}
                           disabled={addingId === offer.offer_id || offer.stock <= 0}
                         >
-                          <CartIcon />
+                          {offer.stock > 0 && <CartIcon />}
                           <span>
-                            {addingId === offer.offer_id ? 'Добавляем…' : 'В корзину'}
+                            {offer.stock <= 0
+                              ? 'Нет в наличии'
+                              : addingId === offer.offer_id
+                                ? 'Добавляем…'
+                                : 'В корзину'}
                           </span>
                         </button>
                       </div>

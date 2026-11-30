@@ -4,6 +4,12 @@ const express = require('express');
 const db = require('../db');
 const requireAuth = require('../middleware/auth');
 
+// SQLite LIKE не умеет регистронезависимый поиск по кириллице.
+// Небольшая пользовательская функция закрывает этот пробел без изменения схемы.
+db.function('lower_ru', (value) =>
+  String(value === null || value === undefined ? '' : value).toLowerCase()
+);
+
 const router = express.Router();
 
 function toInteger(value) {
@@ -167,7 +173,8 @@ const ITEM_SELECT = `
     (SELECT quality_grade FROM part_offers o
       WHERE o.item_id = i.i_item_ID
       ORDER BY quality_score DESC, price ASC LIMIT 1) AS best_quality_grade,
-    (SELECT COUNT(*) FROM part_offers o WHERE o.item_id = i.i_item_ID) AS offers_count
+    (SELECT COUNT(*) FROM part_offers o WHERE o.item_id = i.i_item_ID) AS offers_count,
+    (SELECT COALESCE(SUM(stock), 0) FROM part_offers o WHERE o.item_id = i.i_item_ID) AS total_stock
   FROM items i
   LEFT JOIN categories c ON c.category_id = i.category_id
 `;
@@ -246,6 +253,10 @@ router.get('/items', (req, res) => {
   const brandId = toPositiveInt(brandRaw);
   const modelId = toPositiveInt(modelRaw);
   const categoryId = toPositiveInt(categoryRaw);
+  const limitRaw = req.query.limit;
+  const offsetRaw = req.query.offset;
+  const limit = toPositiveInt(limitRaw);
+  const offset = toNonNegativeInt(offsetRaw);
 
   if (brandRaw !== undefined && brandRaw !== '' && !brandId) {
     return res.status(400).json({ error: 'Некорректный brandId.' });
@@ -255,6 +266,12 @@ router.get('/items', (req, res) => {
   }
   if (categoryRaw !== undefined && categoryRaw !== '' && !categoryId) {
     return res.status(400).json({ error: 'Некорректный categoryId.' });
+  }
+  if (limitRaw !== undefined && limitRaw !== '' && (!limit || limit > 100)) {
+    return res.status(400).json({ error: 'limit должен быть от 1 до 100.' });
+  }
+  if (offsetRaw !== undefined && offsetRaw !== '' && offset === null) {
+    return res.status(400).json({ error: 'offset должен быть неотрицательным.' });
   }
 
   const conditions = [];
@@ -281,15 +298,25 @@ router.get('/items', (req, res) => {
   const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 
   if (search) {
-    conditions.push('(i.i_name LIKE ? OR i.i_number LIKE ?)');
-    params.push(`%${search}%`, `%${search}%`);
+    conditions.push('(lower_ru(i.i_name) LIKE ? OR lower_ru(i.i_number) LIKE ?)');
+    const searchPattern = `%${search.toLowerCase()}%`;
+    params.push(searchPattern, searchPattern);
   }
 
   const sort = SORTS[req.query.sort] ? req.query.sort : 'name_asc';
   const where = conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '';
-  const sql = `${ITEM_SELECT}${where} ORDER BY ${SORTS[sort]}`;
-  const statement = db.prepare(sql);
-  const rows = statement.all(...params);
+  const countSql = `SELECT COUNT(*) AS total FROM items i LEFT JOIN categories c ON c.category_id = i.category_id${where}`;
+  const total = db.prepare(countSql).get(...params).total;
+
+  let sql = `${ITEM_SELECT}${where} ORDER BY ${SORTS[sort]}`;
+  const queryParams = params.slice();
+
+  if (limit) {
+    sql += ' LIMIT ? OFFSET ?';
+    queryParams.push(limit, offset === null ? 0 : offset);
+  }
+
+  const rows = db.prepare(sql).all(...queryParams);
 
   const compatibility = db.prepare(`
     SELECT ic.item_id, b.name AS brand_name, m.name AS model_name
@@ -325,7 +352,7 @@ router.get('/items', (req, res) => {
     });
   });
 
-  return res.json({ data: items });
+  return res.json({ data: items, total: total });
 });
 
 router.get('/items/:id', (req, res) => {
@@ -368,7 +395,7 @@ router.get('/items/:id', (req, res) => {
     FROM part_offers o
     JOIN provider p ON p.p_user_ID = o.provider_id
     WHERE o.item_id = ?
-    ORDER BY o.quality_score DESC, o.price ASC
+    ORDER BY (o.stock > 0) DESC, o.quality_score DESC, o.price ASC
   `).all(itemId);
 
   return res.json({
