@@ -33,7 +33,7 @@ export function formatDate(value) {
     return `${match[3]}.${match[2]}.${match[1]}`;
   }
 
-  // SQLite отдаёт datetime как 'YYYY-MM-DD HH:MM:SS'; Safari плохо парсит пробел.
+  // MySQL отдаёт datetime как 'YYYY-MM-DD HH:MM:SS'; Safari плохо парсит пробел.
   const normalized = text.indexOf(' ') !== -1 ? text.replace(' ', 'T') : text;
   const date = new Date(normalized);
 

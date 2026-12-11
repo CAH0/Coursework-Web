@@ -1,13 +1,13 @@
 # АвтоДеталь
 
 Курсовая работа: веб-приложение **магазина автозапчастей** с регистрацией пользователей,
-авторизацией по JWT, подбором деталей по автомобилю, категориями, предложениями
-поставщиков с разным качеством, корзиной и оформлением заказов.
+JWT-авторизацией, подбором деталей по автомобилю, категориями, предложениями поставщиков,
+корзиной и оформлением заказов.
 
 Предметная область: **поставщики, детали, совместимость с марками/моделями авто,
 поставки, история цен, предложения поставщиков, корзина и заказы**.
 
-Стек: **Node.js 16 + Express 4 + SQLite (better-sqlite3)** на сервере и
+Стек: **Node.js 16 + Express 4 + MySQL 5.7+/8.0 (mysql2)** на сервере и
 **React 18 + Vite 4 + React Router 6 + Axios** на клиенте. Дизайн — минимализм в
 тёмно-синем (`#1e293b`) и акцентном синем (`#3b82f6`), фон приложения `#f8fafc`,
 системный шрифт, без внешних CDN и тяжёлых CSS-фреймворков.
@@ -23,7 +23,7 @@
 - качество запчастей (`OEM` / `Original` / `Premium` / `Analog` / `Economy`),
   цена, наличие и срок поставки по каждому предложению;
 - офферы «нет в наличии» показываются последними, кнопка заказа disabled;
-- серый бейдж «Нет в наличии» для деталей, у которых нет доступных предложений;
+- серый бейдж «Нет в наличии» для деталей без доступных предложений;
 - корзина с изменением количества и подсчётом итога;
 - оформление заказа и история заказов пользователя;
 - справочники поставщиков и истории поставок.
@@ -36,24 +36,26 @@
 | --- | --- | --- |
 | Node.js | **16.20.2** (16.x) | Последняя ветка с поддержкой macOS 10.13 High Sierra |
 | npm | 8.x | Идёт в комплекте с Node 16 |
+| MySQL | **5.7+** (проверено на 8.0.34) | Сервер базы данных |
 | macOS | 10.13 High Sierra (x64) | Целевая машина для запуска |
 | Браузер | Safari 13.1 / Chrome / Firefox | Фронтенд собирается под `safari13` |
 
-Java, Docker, Gradle и Maven **не используются**.
+Java, Docker, Gradle, Maven и SQLite **не используются**.
+`mysql2` — чистый JavaScript, нативная компиляция и Xcode CLI Tools не нужны.
 
 ---
 
-## 2. Выбранные версии зависимостей и совместимость с Node 16
+## 2. Зависимости и совместимость с Node 16
 
-Все версии зафиксированы **точными номерами** (без `^`) в `package.json` и
-заморожены в `package-lock.json`, чтобы установка на другой машине была воспроизводимой.
+Все версии зафиксированы **точными номерами** в `package.json` и
+`package-lock.json`, чтобы установка была воспроизводимой.
 
 ### Сервер (`server/package.json`)
 
 | Пакет | Версия | Node 16 | Примечание |
 | --- | --- | --- | --- |
-| `express` | 4.21.2 | ✅ | Последняя ветка Express 4 |
-| `better-sqlite3` | 8.7.0 | ✅ | Prebuilt `node-v93` (ABI Node 16) для `darwin-x64` |
+| `express` | 4.21.2 | ✅ | Ветка Express 4 |
+| `mysql2` | 3.11.5 | ✅ | Чистый JS, поддержка MySQL 5.7/8.0 |
 | `jsonwebtoken` | 9.0.2 | ✅ | Требует Node ≥ 12 |
 | `bcryptjs` | 2.4.3 | ✅ | Чистый JS, без нативной компиляции |
 | `cors` | 2.8.5 | ✅ | — |
@@ -63,24 +65,14 @@ Java, Docker, Gradle и Maven **не используются**.
 
 | Пакет | Версия | Node 16 | Примечание |
 | --- | --- | --- | --- |
-| `react` / `react-dom` | 18.3.1 | ✅ | React 18 работает на Node 16 |
+| `react` / `react-dom` | 18.3.1 | ✅ | React 18 |
 | `react-router-dom` | 6.30.1 | ✅ | Ветка v6 (v7 требует Node 18) |
-| `axios` | 1.7.9 | ✅ | В браузере использует browser-сборку |
-| `vite` | 4.5.14 | ✅ | Vite 4 требует Node ≥ 14.18 / 16 (Vite 5+ требует Node 18) |
+| `axios` | 1.7.9 | ✅ | Browser-сборка |
+| `vite` | 4.5.14 | ✅ | Vite 4 (Vite 5+ требует Node 18) |
 | `@vitejs/plugin-react` | 4.2.1 | ✅ | Требует Node ≥ 14.18 / 16 |
 
-### Почему `better-sqlite3@8.7.0`, а не `sqlite3`
-
-- `better-sqlite3@8.7.0` публикует готовый бинарник
-  `better-sqlite3-v8.7.0-node-v93-darwin-x64.tar.gz` — это ABI Node 16 (`v93`) под macOS x64.
-- Внутри бинарника в Mach-O load command прописан минимальный macOS **10.7**, поэтому
-  он запускается на High Sierra 10.13.
-- Установка использует `prebuild-install` и скачивает бинарник с GitHub Releases —
-  **компилятор и Xcode CLI Tools не нужны**.
-
-> Альтернатива: `sqlite3@5.1.7` тоже имеет N-API prebuilt `napi-v6-darwin-x64`
-> (минимум macOS 10.7), но у него асинхронный API — при переходе придётся переписать
-> обращения к БД в `server/src/db.js` и маршрутах.
+> `better-sqlite3` полностью удалён: проект больше не использует SQLite и
+> не требует prebuilt-бинарников под Node 16.
 
 ---
 
@@ -90,19 +82,21 @@ Java, Docker, Gradle и Maven **не используются**.
 coursework/
 ├── server/
 │   ├── src/
-│   │   ├── index.js              # Express, CORS, роуты
-│   │   ├── config.js             # чтение .env, пути, секреты
-│   │   ├── db.js                 # открытие SQLite + прогон миграций
+│   │   ├── index.js              # Express, CORS, асинхронный запуск MySQL
+│   │   ├── config.js             # .env: порт, JWT, параметры MySQL
+│   │   ├── db.js                 # пул mysql2 + миграции + транзакции
 │   │   ├── routes/
 │   │   │   ├── auth.js           # register / login / me
 │   │   │   └── shop.js           # каталог, корзина, заказы, справочники
-│   │   ├── middleware/auth.js    # проверка JWT
+│   │   ├── middleware/
+│   │   │   ├── auth.js           # проверка JWT
+│   │   │   └── asyncHandler.js   # обёртка async-роутов для Express 4
 │   │   ├── migrations/
 │   │   │   ├── 001_init.sql      # users
 │   │   │   ├── 002_shop.sql      # provider, items, deliveries, price_history
-│   │   │   └── 003_shop_v2.sql   # марки, модели, категории, совместимость, offers, cart, orders
+│   │   │   └── 003_shop_v2.sql   # марки, модели, категории, offers, cart, orders
 │   │   └── scripts/
-│   │       ├── seed.js           # идемпотентный seed больших данных
+│   │       ├── seed.js           # идемпотентный seed + --reset
 │   │       └── makeAdmin.js      # выдача роли admin
 │   ├── package.json
 │   └── .env.example
@@ -125,13 +119,44 @@ coursework/
 └── README.md
 ```
 
-База данных создаётся автоматически при первом запуске сервера: **`server/database.sqlite`**.
+---
+
+## 4. Установка MySQL
+
+### macOS 10.13 High Sierra
+
+На High Sierra удобнее всего **MySQL 5.7.x** (установщик Oracle или сборка с
+mysql.com). MySQL 8.0 может требовать более новую версию macOS — если установщик
+не запускается, используйте 5.7. Код проекта совместим с обеими ветками.
+
+После установки запустите сервер MySQL и создайте базу и пользователя:
+
+```bash
+mysql -u root -p
+
+CREATE DATABASE autopassport
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+CREATE USER 'autopassport'@'%' IDENTIFIED BY 'change-me';
+GRANT ALL PRIVILEGES ON autopassport.* TO 'autopassport'@'%';
+FLUSH PRIVILEGES;
+EXIT;
+```
+
+> Для локальной разработки можно использовать `root` и указать его пароль в `.env`.
+> `%` в `CREATE USER` — упрощение для локальной машины; в реальном проекте
+> ограничьте хост.
+
+`db.js` умеет создать базу автоматически (`CREATE DATABASE IF NOT EXISTS`), если у
+пользователя есть право `CREATE`. Если права нет — создайте базу вручную командой выше,
+проект подключится к существующей.
 
 ---
 
-## 4. Быстрый запуск с чистой машины
+## 5. Быстрый запуск
 
-### Вариант А — через `setup.sh` (macOS / Linux)
+### Вариант А — через `setup.sh`
 
 ```bash
 cd coursework
@@ -139,49 +164,49 @@ chmod +x setup.sh
 ./setup.sh
 ```
 
-Скрипт проверяет `node -v`, ставит зависимости в `server/` и `client/`,
-создаёт `server/.env` из `.env.example` и печатает команды запуска.
+Скрипт проверяет Node.js, наличие MySQL-клиента, ставит зависимости,
+создаёт `server/.env` из `.env.example`. **Обязательно проверьте DB_* в `.env`.**
 
 ### Вариант Б — вручную
 
 ```bash
-# 1. Проверить версию Node (должно быть 16.x)
+# 1. Node.js
 node -v        # v16.20.2
 npm -v         # 8.19.4
 
 # 2. Сервер
 cd server
 npm install
-npm run seed               # заполнить БД большими тестовыми данными
-cp .env.example .env       # затем отредактируйте JWT_SECRET
-npm run dev
+cp .env.example .env       # укажите DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME
+npm run seed               # миграции + тестовые данные
+npm run dev                # http://localhost:5000
 
 # 3. Клиент (второй терминал)
 cd ../client
 npm install
-npm run dev
+npm run dev                # http://localhost:5173
 ```
-
-Откройте **http://localhost:5173**.
-
-> `npm run seed` можно запускать повторно: при наличии предложений он пишет
-> `seed already applied` и ничего не меняет. Если база заполнена старой версией seed
-> и нужны новые объёмы — выполните `npm run seed -- --reset`.
 
 ---
 
-## 5. Переменные окружения (`server/.env`)
+## 6. Переменные окружения (`server/.env`)
 
 ```dotenv
 PORT=5000
 CLIENT_ORIGIN=http://localhost:5173,http://127.0.0.1:5173
 JWT_SECRET=change-this-to-a-long-random-string
 JWT_EXPIRES_IN=7d
-# DB_PATH=database.sqlite   # необязательно, путь от папки server/
+
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=autopassport
+DB_PASSWORD=change-me
+DB_NAME=autopassport
 ```
 
-Если `.env` отсутствует, сервер в режиме разработки поднимается с временным секретом и
-пишет предупреждение в консоль. В `NODE_ENV=production` запуск без `JWT_SECRET` запрещён.
+Если `.env` отсутствует, сервер использует `root` без пароля и базу `autopassport`
+(подходит только для локального теста). В `NODE_ENV=production` запуск без
+`JWT_SECRET` запрещён.
 
 ### Известная особенность CORS
 
@@ -190,97 +215,93 @@ JWT_EXPIRES_IN=7d
 - `http://localhost:5173`
 - `http://127.0.0.1:5173`
 
-Оба адреса перечислены в `CLIENT_ORIGIN` через запятую. При изменении порта Vite добавьте
-новый адрес в ту же переменную.
+Оба адреса перечислены в `CLIENT_ORIGIN` через запятую.
 
 ---
 
-## 6. API
+## 7. API
 
 Базовый URL: `http://localhost:5000` (или через прокси `/api` на `5173`).
 Все `/api/shop/*` защищены JWT (`Authorization: Bearer <token>`).
-Ответы каталога/корзины/заказов: `{ "data": ... }`, ошибки: `{ "error": "..." }`.
+Ответы: `{ "data": ... }`, ошибки: `{ "error": "..." }`.
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| `GET` | `/api/health` | Проверка, что сервер жив |
+| `GET` | `/api/health` | Проверка сервера |
 | `POST` | `/api/auth/register` | `{ email, username, password }` → `{ token, user }` |
 | `POST` | `/api/auth/login` | `{ email, password }` → `{ token, user }` |
 | `GET` | `/api/auth/me` | Текущий пользователь |
 | `GET` | `/api/shop/brands` | Марки авто |
 | `GET` | `/api/shop/models?brandId=1` | Модели (опционально по марке) |
-| `GET` | `/api/shop/categories` | Категории запчастей |
+| `GET` | `/api/shop/categories` | Категории |
 | `GET` | `/api/shop/items` | Каталог: `brandId`, `modelId`, `categoryId`, `search`, `sort`, `limit`, `offset` |
 | `GET` | `/api/shop/items/:id` | Деталь + совместимые модели + предложения |
-| `GET` | `/api/shop/cart` | Корзина текущего пользователя |
-| `POST` | `/api/shop/cart` | `{ offer_id, quantity? }` — добавить/увеличить |
+| `GET` | `/api/shop/cart` | Корзина пользователя |
+| `POST` | `/api/shop/cart` | `{ offer_id, quantity? }` |
 | `PATCH` | `/api/shop/cart/:id` | `{ quantity }`, `0` — удалить |
 | `DELETE` | `/api/shop/cart/:id` | Удалить позицию |
 | `DELETE` | `/api/shop/cart` | Очистить корзину |
-| `POST` | `/api/shop/orders` | Оформить заказ из корзины |
-| `GET` | `/api/shop/orders` | Заказы текущего пользователя |
+| `POST` | `/api/shop/orders` | Оформить заказ |
+| `GET` | `/api/shop/orders` | Заказы пользователя |
 | `GET` | `/api/shop/providers` | Поставщики |
 | `GET` | `/api/shop/deliveries` | История поставок |
-| `GET` | `/api/shop/price-history/:itemId` | История цен детали |
+| `GET` | `/api/shop/price-history/:itemId` | История цен |
 
-Сортировка каталога (`sort`): `name_asc`, `price_asc`, `price_desc`, `quality_desc`.
-Ответ `GET /api/shop/items` содержит `{ data, total }`; `limit`/`offset` используются
-для пагинации (клиент запрашивает по 24 карточки). Поиск `search` регистронезависим
-для кириллицы благодаря SQLite-функции `lower_ru`.
+`GET /api/shop/items` возвращает `{ data, total }`. Сортировка: `name_asc`,
+`price_asc`, `price_desc`, `quality_desc`.
 
 ---
 
-## 7. База данных и миграции
+## 8. База данных и миграции
 
-- Файл: `server/database.sqlite` (создаётся при старте, если его нет).
-- Миграции лежат в `server/src/migrations/` и применяются **автоматически** при запуске.
-- Таблица `schema_migrations` хранит уже применённые файлы.
+- СУБД: **MySQL 5.7+ / 8.0**, кодировка `utf8mb4`, collation `utf8mb4_unicode_ci`.
+- Пул соединений: `mysql2/promise`, `connectionLimit: 10`.
+- Миграции: `server/src/migrations/*.sql`, применяются автоматически при старте.
+- Учёт применённых миграций: таблица `schema_migrations`.
+- Транзакции: `db.withTransaction()` (используется при seed и оформлении заказа).
 
 | Таблица | Назначение |
 | --- | --- |
 | `users` | Пользователи (email, username, password_hash, role) |
 | `provider` | Поставщики |
-| `items` | Детали: название, уникальный артикул, `category_id` |
-| `deliveries` | История поставок (из первой итерации) |
+| `items` | Детали (название, артикул, category_id) |
+| `deliveries` | История поставок |
 | `price_history` | История изменения цен |
 | `car_brands` | Марки автомобилей |
-| `car_models` | Модели автомобилей (год от/до) |
+| `car_models` | Модели автомобилей |
 | `categories` | Категории запчастей |
-| `item_compatibility` | Совместимость детали с моделями (many-to-many) |
-| `part_offers` | Предложения поставщиков: цена, качество, наличие, срок |
-| `cart_items` | Корзина пользователя |
+| `item_compatibility` | Совместимость детали с моделями |
+| `part_offers` | Предложения поставщиков |
+| `cart_items` | Корзина |
 | `orders` | Заказы |
 | `order_items` | Позиции заказов со снапшотом цены |
 
+### Перенос со SQLite
+
+Старый файл `server/database.sqlite` больше не используется. Проект стартует с
+чистой MySQL-базой, схема создаётся миграциями, данные — `npm run seed`.
+Если нужен перенос существующих пользователей/заказов из SQLite, его нужно
+выполнять отдельным скриптом (в текущей поставке не требуется).
+
 ---
 
-## 8. Тестовые данные
+## 9. Тестовые данные
 
-`server/src/scripts/seed.js` заполняет базу (идемпотентно, одной транзакцией):
+`server/src/scripts/seed.js` заполняет MySQL (идемпотентно, одной транзакцией):
 
 - **20 марок** (Lada, Toyota, Volkswagen, BMW, Mercedes-Benz, Kia, Hyundai, Ford,
   Renault, Nissan, Skoda, Mazda, Audi, Honda, Mitsubishi, Peugeot, Citroen, Opel,
   Chevrolet, Subaru);
 - **103 модели** (4–6 на марку, с годами выпуска);
-- **12 категорий** (Двигатель, Тормозная система, Подвеска, Фильтры, Электрика,
-  Кузов, Трансмиссия, Масла и жидкости, Охлаждение, Выхлопная система,
-  Рулевое управление, Салон);
-- **302 детали**: 56 «флагманских» с ручными названиями/артикулами и 246
-  сгенерированных по шаблонам;
-- **15 поставщиков** (4 из первой итерации + 11 новых);
-- **1475 связей** совместимости деталь ↔ модель;
-- **1379 предложений** поставщиков (3–6 на деталь) с разными ценами, качеством,
-  наличием и сроками;
-- **50 поставок** (5 записей из ЛР + 45 новых);
-- **28 записей** истории цен на популярные детали.
-
-Существующие 5 записей в `deliveries` (история поставок из первой итерации) сохраняются
-при обычном `npm run seed`; при `--reset` они очищаются и вставляются заново.
+- **12 категорий**;
+- **302 детали** (56 флагманских + 246 сгенерированных);
+- **15 поставщиков**;
+- **1475 связей** совместимости;
+- **1379 предложений** (3–6 на деталь);
+- **50 поставок** (5 из ЛР + 45 новых);
+- **28 записей** истории цен.
 
 ### Обновление тестовых данных
-
-Если база уже заполнена и нужно получить новые объёмы (или сбросить корзины/заказы),
-используйте:
 
 ```bash
 cd server
@@ -289,113 +310,114 @@ npm run seed -- --reset
 npm run seed:reset
 ```
 
-Команда очищает все таблицы данных, **кроме `users` и `schema_migrations`**, и засеивает
-базу заново. Пользователи и JWT-сессии сохраняются, корзины и заказы очищаются.
-Обычный `npm run seed` при наличии данных ничего не меняет и пишет `seed already applied`.
+Команда очищает все таблицы данных, **кроме `users` и `schema_migrations`**, и
+засеивает базу заново. Пользователи и JWT-сессии сохраняются, корзины и заказы
+очищаются. Обычный `npm run seed` при наличии данных пишет `seed already applied`.
 
 ---
 
-## 9. Качество запчастей
+## 10. Качество запчастей
 
 | Grade | Балл | Значение | Цвет бейджа |
 | --- | --- | --- | --- |
-| `OEM` | 5 | Заводской оригинал — эталон качества | `#16a34a` |
-| `Original` | 4 | Оригинальная деталь от поставщика конвейера | `#2563eb` |
-| `Premium` | 3 | Улучшенный аналог с повышенным ресурсом | `#7c3aed` |
+| `OEM` | 5 | Заводской оригинал | `#16a34a` |
+| `Original` | 4 | Оригинал от поставщика конвейера | `#2563eb` |
+| `Premium` | 3 | Улучшенный аналог | `#7c3aed` |
 | `Analog` | 2 | Качественный аналог | `#ea580c` |
 | `Economy` | 1 | Бюджетный вариант | `#64748b` |
 
-Внутри одной детали цена `OEM` примерно в 3–4 раза выше `Economy` — это видно на
-странице детали при сортировке предложений по цене.
-
 ---
 
-## 10. Роли и админ
-
-При регистрации все пользователи получают роль `user`. Роль отображается в навбаре.
+## 11. Роли и админ
 
 ```bash
 cd server
 npm run make-admin -- user@example.com
 ```
 
-Функциональных различий для `admin` в магазине сейчас нет — роль заложена в схему БД
-для будущего разграничения доступа.
+Роль отображается в навбаре. Функциональных различий для `admin` в магазине
+сейчас нет — роль заложена в схему для будущего разграничения доступа.
 
 ---
 
-## 11. Если что-то не ставится на macOS 10.13
+## 12. Если MySQL не подключается
 
-### 11.1. `node-gyp`, `python2`, `gyp ERR!`
+### `ECONNREFUSED 127.0.0.1:3306`
 
-Для `better-sqlite3@8.7.0` компиляция **не должна** запускаться: используется готовый
-бинарник. Если вы видите `gyp`, проверьте, что ставится именно нужная версия:
-
-```bash
-cd server
-npm install better-sqlite3@8.7.0
-```
-
-### 11.2. Не скачался prebuilt-бинарник
+MySQL не запущен или слушает другой порт. Проверьте:
 
 ```bash
-curl -I https://github.com/WiseLibs/better-sqlite3/releases/download/v8.7.0/better-sqlite3-v8.7.0-node-v93-darwin-x64.tar.gz
+mysqladmin -h 127.0.0.1 -P 3306 -u root -p ping
 ```
 
-Если сети нет во время установки, установите зависимости на машине с интернетом и
-перенесите `server/node_modules`, `client/node_modules` и `package-lock.json`.
-После `npm install` приложение работает офлайн.
+### `ER_ACCESS_DENIED_ERROR`
 
-### 11.3. Старый `npm` и TLS
+Неверные `DB_USER`/`DB_PASSWORD` или у пользователя нет прав на хост. Проверьте
+`.env` и при необходимости создайте пользователя заново:
 
-Обновите `ca-certificates` или временно выполните `npm config set strict-ssl false`
-(только для отладки).
+```sql
+CREATE USER 'autopassport'@'%' IDENTIFIED BY 'change-me';
+GRANT ALL PRIVILEGES ON autopassport.* TO 'autopassport'@'%';
+FLUSH PRIVILEGES;
+```
 
-### 11.4. Нет Xcode Command Line Tools
+### `ER_BAD_DB_ERROR`
 
-Для проекта они не требуются. Если macOS просит их установить — npm зачем-то пошёл
-в `node-gyp`; остановите установку и проверьте пункт 11.1.
+База не создана и у пользователя нет права `CREATE`. Создайте её вручную:
 
-### 11.5. Запасной вариант без нативной сборки
+```sql
+CREATE DATABASE autopassport CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
 
-Можно перейти на `sqlite3@5.1.7` (prebuilt `napi-v6-darwin-x64`) и переписать обращения
-к БД на асинхронный API в `server/src/db.js` и маршрутах.
+### `ER_NOT_SUPPORTED_AUTH_MODE`
+
+Старый драйвер не понимает `caching_sha2_password` MySQL 8. В проекте используется
+`mysql2@3.11.5`, который это поддерживает. Если ошибка всё же появилась — проверьте,
+что установлена именно эта версия.
+
+### MySQL 8.0 не ставится на macOS 10.13
+
+Используйте MySQL 5.7.x — схема и запросы проекта совместимы с 5.7.
+Нативная компиляция для `mysql2` не требуется.
 
 ---
 
-## 12. Чек-лист проверки
+## 13. Чек-лист проверки
 
-1. `node -v` показывает `v16.20.2` (или другую 16.x).
-2. `cd server && npm install` завершился без `gyp`/`node-gyp`.
-3. `cd server && npm run seed` → `seed applied`; `npm run seed -- --reset` → `data reset` + `seed applied`; повторный `npm run seed` → `seed already applied`.
-4. `cd server && npm run dev` вывел `API запущено: http://localhost:5000`, миграции 001–003 применены.
-5. `GET /api/health` → `{"status":"ok",...}`.
-6. Объёмы в БД: `car_brands = 20`, `car_models = 103`, `categories = 12`, `items = 302`, `item_compatibility = 1475`, `provider = 15`, `part_offers = 1379`, `deliveries = 50`, `price_history = 28`.
-7. С токеном `GET /api/shop/items?search=ремень` → ≥ 5 результатов.
+1. `node -v` → `v16.20.2`.
+2. MySQL запущен, база/пользователь созданы, `.env` заполнен.
+3. `cd server && npm install` — без `node-gyp`/нативной сборки.
+4. `cd server && npm run seed` → миграции 001–003, `seed applied`, объёмы:
+   `brands 20`, `models 103`, `categories 12`, `items 302`,
+   `compatibility 1475`, `providers 15`, `offers 1379`,
+   `deliveries 50`, `price_history 28`.
+5. `npm run seed -- --reset` → `data reset` + `seed applied`; пользователь и JWT живы,
+   корзина/заказы пусты.
+6. `GET /api/health` → `{"status":"ok",...}`.
+7. `GET /api/shop/items?search=ремень` → ≥ 5 результатов.
 8. `GET /api/shop/items?brandId=<Toyota>` → ≥ 25 результатов.
 9. `GET /api/shop/items/:id` → 3–6 офферов с разными `quality_grade`.
 10. `POST /api/shop/cart` с `quantity: 2` → позиция с количеством 2.
-11. `POST /api/shop/orders` создаёт заказ; `GET /api/shop/cart` после этого пуст.
-12. `GET /api/shop/orders` показывает созданный заказ.
-13. `cd client && npm run build` — сборка без ошибок.
-14. Интерфейс: фильтры, пагинация «Показать ещё 24», страница детали, корзина, заказы; бейдж «Нет в наличии».
+11. `POST /api/shop/orders` → заказ создан, `GET /api/shop/cart` пуст.
+12. `GET /api/shop/orders` → заказ виден.
+13. `cd client && npm run build` — без ошибок.
 
 ---
 
-## 13. Команды
+## 14. Команды
 
 ```bash
 # Сервер
 cd server
-npm run dev            # запуск API
-npm run seed           # заполнить БД тестовыми данными (идемпотентно)
+npm run dev             # запуск API (MySQL)
+npm run seed            # миграции + тестовые данные
 npm run seed -- --reset # очистить данные (кроме users) и засеять заново
-npm run seed:reset     # то же, короткая команда
+npm run seed:reset      # то же, короткая команда
 npm run make-admin -- user@example.com
 
 # Клиент
 cd client
-npm run dev            # dev-сервер Vite
-npm run build          # продакшн-сборка (target: safari13)
-npm run preview        # предпросмотр сборки
+npm run dev             # dev-сервер Vite
+npm run build           # продакшн-сборка (target: safari13)
+npm run preview         # предпросмотр сборки
 ```

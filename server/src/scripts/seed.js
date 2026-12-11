@@ -1,6 +1,6 @@
 'use strict';
 
-const db = require('../db');
+const { initDb, query, withTransaction, closePool } = require('../db');
 
 const RESET = process.argv.slice(2).indexOf('--reset') !== -1;
 
@@ -564,424 +564,465 @@ function pickDeliveryDays() {
   return randomInt(8, 14);
 }
 
-// Prepared statements
-const findBrand = db.prepare('SELECT brand_id FROM car_brands WHERE name = ?');
-const insertBrand = db.prepare('INSERT INTO car_brands (name) VALUES (?)');
-const findModel = db.prepare('SELECT model_id FROM car_models WHERE brand_id = ? AND name = ?');
-const insertModel = db.prepare(
-  'INSERT INTO car_models (brand_id, name, year_from, year_to) VALUES (?, ?, ?, ?)'
-);
-const findCategory = db.prepare('SELECT category_id FROM categories WHERE name = ?');
-const insertCategory = db.prepare('INSERT INTO categories (name) VALUES (?)');
-const findProvider = db.prepare('SELECT p_user_ID FROM provider WHERE p_name = ?');
-const insertProvider = db.prepare(
-  'INSERT INTO provider (p_name, p_address, p_phone) VALUES (?, ?, ?)'
-);
-const findItem = db.prepare('SELECT i_item_ID FROM items WHERE i_number = ?');
-const insertItem = db.prepare(
-  'INSERT INTO items (i_name, i_number, category_id) VALUES (?, ?, ?)'
-);
-const updateItemCategory = db.prepare('UPDATE items SET category_id = ? WHERE i_item_ID = ?');
-const insertCompatibility = db.prepare(
-  'INSERT OR IGNORE INTO item_compatibility (item_id, model_id) VALUES (?, ?)'
-);
-const insertOffer = db.prepare(`
-  INSERT INTO part_offers
-    (item_id, provider_id, price, quality_grade, quality_score, stock, delivery_days)
-  VALUES (?, ?, ?, ?, ?, ?, ?)
-`);
-const insertDelivery = db.prepare(`
-  INSERT INTO deliveries (d_provider_ID, d_item_ID, d_date, d_quantity, d_price)
-  VALUES (?, ?, ?, ?, ?)
-`);
-const insertPriceHistory = db.prepare(`
-  INSERT INTO price_history (ph_item_ID, ph_date, ph_old_price, ph_new_price)
-  VALUES (?, ?, ?, ?)
-`);
+// ---------------------------------------------------------------------------
+// MySQL seed
+// ---------------------------------------------------------------------------
 
-function ensureBrand(name) {
-  const row = findBrand.get(name);
-  return row ? row.brand_id : insertBrand.run(name).lastInsertRowid;
-}
+async function ensureBrand(connection, name) {
+  const [rows] = await connection.query(
+    'SELECT brand_id FROM car_brands WHERE name = ? LIMIT 1',
+    [name]
+  );
 
-function ensureCategory(name) {
-  const row = findCategory.get(name);
-  return row ? row.category_id : insertCategory.run(name).lastInsertRowid;
-}
-
-function ensureModel(brandId, name, yearFrom, yearTo) {
-  const row = findModel.get(brandId, name);
-  return row ? row.model_id : insertModel.run(brandId, name, yearFrom, yearTo).lastInsertRowid;
-}
-
-function ensureProvider(provider) {
-  const row = findProvider.get(provider.name);
-  return row
-    ? row.p_user_ID
-    : insertProvider.run(provider.name, provider.address, provider.phone).lastInsertRowid;
-}
-
-function ensureItem(name, number, categoryId) {
-  const row = findItem.get(number);
-
-  if (row) {
-    updateItemCategory.run(categoryId, row.i_item_ID);
-    return row.i_item_ID;
+  if (rows.length > 0) {
+    return rows[0].brand_id;
   }
 
-  return insertItem.run(name, number, categoryId).lastInsertRowid;
+  const [result] = await connection.execute(
+    'INSERT INTO car_brands (name) VALUES (?)',
+    [name]
+  );
+
+  return result.insertId;
 }
 
-function clearData() {
-  db.exec(`
-    DELETE FROM order_items;
-    DELETE FROM orders;
-    DELETE FROM cart_items;
-    DELETE FROM part_offers;
-    DELETE FROM item_compatibility;
-    DELETE FROM price_history;
-    DELETE FROM deliveries;
-    DELETE FROM items;
-    DELETE FROM car_models;
-    DELETE FROM car_brands;
-    DELETE FROM categories;
-    DELETE FROM provider;
-  `);
-}
+async function ensureCategory(connection, name) {
+  const [rows] = await connection.query(
+    'SELECT category_id FROM categories WHERE name = ? LIMIT 1',
+    [name]
+  );
 
-const existingOffers = db
-  .prepare('SELECT COUNT(*) AS count FROM part_offers')
-  .get().count;
-
-if (!RESET && existingOffers > 0) {
-  console.log('seed already applied');
-  db.close();
-  process.exit(0);
-}
-
-const runSeed = db.transaction(() => {
-  if (RESET) {
-    clearData();
+  if (rows.length > 0) {
+    return rows[0].category_id;
   }
 
-  const brandIdByName = {};
-  const modelIdByName = {};
-  const categoryIdByName = {};
-  const providerIdByName = {};
-  const usedNumbers = {};
-  const allItems = [];
+  const [result] = await connection.execute(
+    'INSERT INTO categories (name) VALUES (?)',
+    [name]
+  );
 
-  BRANDS.forEach((name) => {
-    brandIdByName[name] = ensureBrand(name);
-  });
+  return result.insertId;
+}
 
-  Object.keys(MODELS).forEach((brandName) => {
-    MODELS[brandName].forEach((model) => {
-      const modelId = ensureModel(brandIdByName[brandName], model[0], model[1], model[2]);
-      modelIdByName[`${brandName} ${model[0]}`] = modelId;
-    });
-  });
+async function ensureModel(connection, brandId, name, yearFrom, yearTo) {
+  const [rows] = await connection.query(
+    'SELECT model_id FROM car_models WHERE brand_id = ? AND name = ? LIMIT 1',
+    [brandId, name]
+  );
 
-  CATEGORIES.forEach((name) => {
-    categoryIdByName[name] = ensureCategory(name);
-  });
+  if (rows.length > 0) {
+    return rows[0].model_id;
+  }
 
-  PROVIDERS.forEach((provider) => {
-    providerIdByName[provider.name] = ensureProvider(provider);
-  });
+  const [result] = await connection.execute(
+    'INSERT INTO car_models (brand_id, name, year_from, year_to) VALUES (?, ?, ?, ?)',
+    [brandId, name, yearFrom, yearTo]
+  );
 
-  const providerIds = db
-    .prepare('SELECT p_user_ID FROM provider ORDER BY p_user_ID ASC')
-    .all()
-    .map((row) => row.p_user_ID);
+  return result.insertId;
+}
 
-  // Флагманские детали
-  FLAGSHIP_ITEMS.forEach((item) => {
-    const categoryId = categoryIdByName[item.category];
-    const id = ensureItem(item.name, item.number, categoryId);
-    usedNumbers[item.number] = true;
+async function ensureProvider(connection, provider) {
+  const [rows] = await connection.query(
+    'SELECT p_user_ID FROM provider WHERE p_name = ? LIMIT 1',
+    [provider.name]
+  );
 
-    const compatModels = item.compat.map((modelName) => {
-      const modelId = modelIdByName[modelName];
+  if (rows.length > 0) {
+    return rows[0].p_user_ID;
+  }
 
-      if (!modelId) {
-        throw new Error(`Неизвестная модель в совместимости: ${modelName}`);
+  const [result] = await connection.execute(
+    'INSERT INTO provider (p_name, p_address, p_phone) VALUES (?, ?, ?)',
+    [provider.name, provider.address, provider.phone]
+  );
+
+  return result.insertId;
+}
+
+async function ensureItem(connection, name, number, categoryId) {
+  const [rows] = await connection.query(
+    'SELECT i_item_ID FROM items WHERE i_number = ? LIMIT 1',
+    [number]
+  );
+
+  if (rows.length > 0) {
+    await connection.execute('UPDATE items SET category_id = ? WHERE i_item_ID = ?', [
+      categoryId,
+      rows[0].i_item_ID
+    ]);
+    return rows[0].i_item_ID;
+  }
+
+  const [result] = await connection.execute(
+    'INSERT INTO items (i_name, i_number, category_id) VALUES (?, ?, ?)',
+    [name, number, categoryId]
+  );
+
+  return result.insertId;
+}
+
+async function clearData(connection) {
+  await connection.query('DELETE FROM order_items');
+  await connection.query('DELETE FROM orders');
+  await connection.query('DELETE FROM cart_items');
+  await connection.query('DELETE FROM part_offers');
+  await connection.query('DELETE FROM item_compatibility');
+  await connection.query('DELETE FROM price_history');
+  await connection.query('DELETE FROM deliveries');
+  await connection.query('DELETE FROM items');
+  await connection.query('DELETE FROM car_models');
+  await connection.query('DELETE FROM car_brands');
+  await connection.query('DELETE FROM categories');
+  await connection.query('DELETE FROM provider');
+}
+
+async function countRows(connection, table) {
+  const [rows] = await connection.query(`SELECT COUNT(*) AS count FROM ${table}`);
+  return Number(rows[0].count);
+}
+
+async function runSeed() {
+  return withTransaction(async (connection) => {
+    if (RESET) {
+      await clearData(connection);
+    }
+
+    const brandIdByName = {};
+    const modelIdByName = {};
+    const categoryIdByName = {};
+    const providerIdByName = {};
+    const usedNumbers = {};
+    const allItems = [];
+
+    for (const name of BRANDS) {
+      brandIdByName[name] = await ensureBrand(connection, name);
+    }
+
+    for (const brandName of Object.keys(MODELS)) {
+      for (const model of MODELS[brandName]) {
+        const modelId = await ensureModel(
+          connection,
+          brandIdByName[brandName],
+          model[0],
+          model[1],
+          model[2]
+        );
+        modelIdByName[`${brandName} ${model[0]}`] = modelId;
       }
-
-      return modelId;
-    });
-
-    allItems.push({
-      id: id,
-      name: item.name,
-      priceMin: item.priceRange[0],
-      priceMax: item.priceRange[1],
-      compatModels: compatModels
-    });
-  });
-
-  // Программно сгенерированные детали
-  let generatedSequence = 0;
-
-  function uniqueNumber(base) {
-    if (!usedNumbers[base]) {
-      usedNumbers[base] = true;
-      return base;
     }
 
-    let suffix = 2;
-    let candidate = `${base}-${suffix}`;
-
-    while (usedNumbers[candidate]) {
-      suffix += 1;
-      candidate = `${base}-${suffix}`;
+    for (const name of CATEGORIES) {
+      categoryIdByName[name] = await ensureCategory(connection, name);
     }
 
-    usedNumbers[candidate] = true;
-    return candidate;
-  }
+    for (const provider of PROVIDERS) {
+      providerIdByName[provider.name] = await ensureProvider(connection, provider);
+    }
 
-  function buildGeneratedCompatibility() {
-    const groupNames = Object.keys(BRAND_GROUPS);
-    const groupCount = random() < 0.5 ? 1 : 2;
-    const chosenGroups = shuffle(groupNames).slice(0, groupCount);
-    const models = [];
+    const [providerRows] = await connection.query(
+      'SELECT p_user_ID FROM provider ORDER BY p_user_ID ASC'
+    );
+    const providerIds = providerRows.map((row) => row.p_user_ID);
 
-    chosenGroups.forEach((groupName) => {
-      const candidates = [];
+    for (const item of FLAGSHIP_ITEMS) {
+      const categoryId = categoryIdByName[item.category];
+      const id = await ensureItem(connection, item.name, item.number, categoryId);
+      usedNumbers[item.number] = true;
 
-      BRAND_GROUPS[groupName].forEach((brand) => {
-        MODELS[brand].forEach((model) => {
-          candidates.push(`${brand} ${model[0]}`);
-        });
+      const compatModels = item.compat.map((modelName) => {
+        const modelId = modelIdByName[modelName];
+
+        if (!modelId) {
+          throw new Error(`Неизвестная модель в совместимости: ${modelName}`);
+        }
+
+        return modelId;
       });
-
-      const take = groupCount === 1 ? 4 : randomInt(2, 4);
-      shuffle(candidates)
-        .slice(0, take)
-        .forEach((modelName) => {
-          if (models.indexOf(modelName) === -1) {
-            models.push(modelName);
-          }
-        });
-    });
-
-    while (models.length < 4) {
-      const brand = pick(BRANDS);
-      const model = pick(MODELS[brand]);
-      const modelName = `${brand} ${model[0]}`;
-
-      if (models.indexOf(modelName) === -1) {
-        models.push(modelName);
-      }
-    }
-
-    return models.map((modelName) => {
-      const modelId = modelIdByName[modelName];
-
-      if (!modelId) {
-        throw new Error(`Неизвестная модель: ${modelName}`);
-      }
-
-      return modelId;
-    });
-  }
-
-  TEMPLATES.forEach((template) => {
-    const categoryId = categoryIdByName[template.cat];
-    const catCode = CATEGORY_CODES[template.cat];
-
-    for (let i = 0; i < template.count; i += 1) {
-      const brand = template.brands[i % template.brands.length];
-      const brandCode = BRAND_CODES[brand];
-
-      if (!brandCode) {
-        throw new Error(`Неизвестный бренд: ${brand}`);
-      }
-
-      generatedSequence += 1;
-      const baseNumber = `${brandCode}-${catCode}${String(generatedSequence).padStart(3, '0')}`;
-      const number = uniqueNumber(baseNumber);
-      const name = `${template.name} ${brand}`;
-
-      const itemMin = template.priceRange[0];
-      const itemMax = template.priceRange[1];
-      const span = itemMax - itemMin;
-      const priceMin = Math.round(itemMin + random() * span * 0.25);
-      let priceMax = Math.round(priceMin + span * 0.35 + random() * span * 0.4);
-
-      if (priceMax > itemMax) {
-        priceMax = itemMax;
-      }
-      if (priceMax <= priceMin) {
-        priceMax = Math.min(itemMax, priceMin + 100);
-      }
-
-      const id = ensureItem(name, number, categoryId);
 
       allItems.push({
         id: id,
-        name: name,
-        priceMin: priceMin,
-        priceMax: priceMax,
-        compatModels: buildGeneratedCompatibility()
+        name: item.name,
+        priceMin: item.priceRange[0],
+        priceMax: item.priceRange[1],
+        compatModels: compatModels
       });
     }
-  });
 
-  // Совместимость
-  allItems.forEach((item) => {
-    item.compatModels.forEach((modelId) => {
-      insertCompatibility.run(item.id, modelId);
-    });
-  });
+    let generatedSequence = 0;
 
-  // Несколько деталей целиком «нет в наличии» — чтобы в каталоге был виден
-  // серый бейдж, а не только отдельные офферы с stock=0.
-  const outOfStockItemIds = {};
-  let forcedOutOfStock = 0;
-
-  // Несколько «аккумуляторов» без наличия попадут на первую страницу каталога
-  // при сортировке по названию — так бейдж «Нет в наличии» видно сразу.
-  allItems.forEach((item) => {
-    if (forcedOutOfStock < 3 && item.name.indexOf('Аккумулятор') === 0) {
-      outOfStockItemIds[item.id] = true;
-      forcedOutOfStock += 1;
-    }
-  });
-
-  allItems.forEach((item, index) => {
-    if (index % 37 === 0) {
-      outOfStockItemIds[item.id] = true;
-    }
-  });
-
-  // Предложения поставщиков
-  allItems.forEach((item) => {
-    const count = randomInt(3, 6);
-    const providers = shuffle(providerIds).slice(0, count);
-    const grades = [];
-
-    for (let i = 0; i < count; i += 1) {
-      grades.push(pickGrade());
-    }
-
-    const uniqueGrades = [];
-    grades.forEach((grade) => {
-      if (uniqueGrades.indexOf(grade.grade) === -1) {
-        uniqueGrades.push(grade.grade);
-      }
-    });
-
-    if (count > 1 && uniqueGrades.length < 2) {
-      const alternatives = GRADE_DEFS.filter((grade) => grade.grade !== grades[0].grade);
-      grades[grades.length - 1] = pick(alternatives);
-    }
-
-    providers.forEach((providerId, index) => {
-      const grade = grades[index];
-      const jitter = 0.85 + random() * 0.3;
-      let price = item.priceMax * grade.factor * jitter;
-
-      if (price < item.priceMin) {
-        price = item.priceMin;
-      }
-      if (price > item.priceMax) {
-        price = item.priceMax;
+    function uniqueNumber(base) {
+      if (!usedNumbers[base]) {
+        usedNumbers[base] = true;
+        return base;
       }
 
-      insertOffer.run(
-        item.id,
-        providerId,
-        roundMoney(price),
-        grade.grade,
-        grade.score,
-        outOfStockItemIds[item.id] ? 0 : pickStock(),
-        pickDeliveryDays()
-      );
-    });
-  });
+      let suffix = 2;
+      let candidate = `${base}-${suffix}`;
 
-  // Поставки: 5 записей из ЛР (если их нет) + 45 новых
-  const deliveryCount = db.prepare('SELECT COUNT(*) AS count FROM deliveries').get().count;
-
-  if (deliveryCount === 0) {
-    LEGACY_DELIVERIES.forEach((row) => {
-      const providerId = providerIdByName[row.provider];
-      const itemRow = findItem.get(row.item);
-
-      if (!providerId || !itemRow) {
-        throw new Error(`Не найдены ссылки для поставки ${row.item}`);
+      while (usedNumbers[candidate]) {
+        suffix += 1;
+        candidate = `${base}-${suffix}`;
       }
 
-      insertDelivery.run(providerId, itemRow.i_item_ID, row.date, row.qty, row.price);
-    });
-  }
+      usedNumbers[candidate] = true;
+      return candidate;
+    }
 
-  for (let i = 0; i < 45; i += 1) {
-    const providerId = pick(providerIds);
-    const item = pick(allItems);
-    const year = random() < 0.5 ? 2024 : 2025;
-    const month = randomInt(1, 12);
-    const day = randomInt(1, 28);
-    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const quantity = randomInt(1, 50);
-    const price = roundMoney(item.priceMin + random() * (item.priceMax - item.priceMin));
+    function buildGeneratedCompatibility() {
+      const groupNames = Object.keys(BRAND_GROUPS);
+      const groupCount = random() < 0.5 ? 1 : 2;
+      const chosenGroups = shuffle(groupNames).slice(0, groupCount);
+      const models = [];
 
-    insertDelivery.run(providerId, item.id, date, quantity, price);
-  }
+      chosenGroups.forEach((groupName) => {
+        const candidates = [];
 
-  // История цен: 20–30 записей для 10 популярных деталей
-  const priceHistoryCount = db
-    .prepare('SELECT COUNT(*) AS count FROM price_history')
-    .get().count;
+        BRAND_GROUPS[groupName].forEach((brand) => {
+          MODELS[brand].forEach((model) => {
+            candidates.push(`${brand} ${model[0]}`);
+          });
+        });
 
-  let priceHistoryInserted = 0;
+        const take = groupCount === 1 ? 4 : randomInt(2, 4);
+        shuffle(candidates)
+          .slice(0, take)
+          .forEach((modelName) => {
+            if (models.indexOf(modelName) === -1) {
+              models.push(modelName);
+            }
+          });
+      });
 
-  if (priceHistoryCount === 0) {
-    const popularItems = allItems.slice(0, 10);
+      while (models.length < 4) {
+        const brand = pick(BRANDS);
+        const model = pick(MODELS[brand]);
+        const modelName = `${brand} ${model[0]}`;
 
-    popularItems.forEach((item) => {
-      const entries = randomInt(2, 3);
+        if (models.indexOf(modelName) === -1) {
+          models.push(modelName);
+        }
+      }
 
-      for (let i = 0; i < entries; i += 1) {
-        const basePrice = item.priceMin + random() * (item.priceMax - item.priceMin) * 0.7;
-        const oldPrice = roundMoney(basePrice);
-        const newPrice = roundMoney(
-          Math.min(
-            item.priceMax,
-            basePrice + (item.priceMax - basePrice) * (0.2 + random() * 0.5)
-          )
+      return models.map((modelName) => {
+        const modelId = modelIdByName[modelName];
+
+        if (!modelId) {
+          throw new Error(`Неизвестная модель: ${modelName}`);
+        }
+
+        return modelId;
+      });
+    }
+
+    for (const template of TEMPLATES) {
+      const categoryId = categoryIdByName[template.cat];
+      const catCode = CATEGORY_CODES[template.cat];
+
+      for (let i = 0; i < template.count; i += 1) {
+        const brand = template.brands[i % template.brands.length];
+        const brandCode = BRAND_CODES[brand];
+
+        if (!brandCode) {
+          throw new Error(`Неизвестный бренд: ${brand}`);
+        }
+
+        generatedSequence += 1;
+        const baseNumber = `${brandCode}-${catCode}${String(generatedSequence).padStart(3, '0')}`;
+        const number = uniqueNumber(baseNumber);
+        const name = `${template.name} ${brand}`;
+
+        const itemMin = template.priceRange[0];
+        const itemMax = template.priceRange[1];
+        const span = itemMax - itemMin;
+        const priceMin = Math.round(itemMin + random() * span * 0.25);
+        let priceMax = Math.round(priceMin + span * 0.35 + random() * span * 0.4);
+
+        if (priceMax > itemMax) {
+          priceMax = itemMax;
+        }
+        if (priceMax <= priceMin) {
+          priceMax = Math.min(itemMax, priceMin + 100);
+        }
+
+        const id = await ensureItem(connection, name, number, categoryId);
+
+        allItems.push({
+          id: id,
+          name: name,
+          priceMin: priceMin,
+          priceMax: priceMax,
+          compatModels: buildGeneratedCompatibility()
+        });
+      }
+    }
+
+    for (const item of allItems) {
+      for (const modelId of item.compatModels) {
+        await connection.execute(
+          'INSERT IGNORE INTO item_compatibility (item_id, model_id) VALUES (?, ?)',
+          [item.id, modelId]
         );
-        const year = random() < 0.5 ? 2024 : 2025;
-        const month = randomInt(1, 12);
-        const day = randomInt(1, 28);
-        const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+    }
 
-        insertPriceHistory.run(item.id, date, oldPrice, newPrice);
-        priceHistoryInserted += 1;
+    const outOfStockItemIds = {};
+    let forcedOutOfStock = 0;
+
+    allItems.forEach((item) => {
+      if (forcedOutOfStock < 3 && item.name.indexOf('Аккумулятор') === 0) {
+        outOfStockItemIds[item.id] = true;
+        forcedOutOfStock += 1;
       }
     });
+
+    allItems.forEach((item, index) => {
+      if (index % 37 === 0) {
+        outOfStockItemIds[item.id] = true;
+      }
+    });
+
+    for (const item of allItems) {
+      const count = randomInt(3, 6);
+      const providers = shuffle(providerIds).slice(0, count);
+      const grades = [];
+
+      for (let i = 0; i < count; i += 1) {
+        grades.push(pickGrade());
+      }
+
+      const uniqueGrades = [];
+      grades.forEach((grade) => {
+        if (uniqueGrades.indexOf(grade.grade) === -1) {
+          uniqueGrades.push(grade.grade);
+        }
+      });
+
+      if (count > 1 && uniqueGrades.length < 2) {
+        const alternatives = GRADE_DEFS.filter((grade) => grade.grade !== grades[0].grade);
+        grades[grades.length - 1] = pick(alternatives);
+      }
+
+      for (let index = 0; index < providers.length; index += 1) {
+        const providerId = providers[index];
+        const grade = grades[index];
+        const jitter = 0.85 + random() * 0.3;
+        let price = item.priceMax * grade.factor * jitter;
+
+        if (price < item.priceMin) {
+          price = item.priceMin;
+        }
+        if (price > item.priceMax) {
+          price = item.priceMax;
+        }
+
+        await connection.execute(
+          'INSERT INTO part_offers (item_id, provider_id, price, quality_grade, quality_score, stock, delivery_days) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [
+            item.id,
+            providerId,
+            roundMoney(price),
+            grade.grade,
+            grade.score,
+            outOfStockItemIds[item.id] ? 0 : pickStock(),
+            pickDeliveryDays()
+          ]
+        );
+      }
+    }
+
+    const deliveryCount = await countRows(connection, 'deliveries');
+
+    if (deliveryCount === 0) {
+      for (const row of LEGACY_DELIVERIES) {
+        const providerId = providerIdByName[row.provider];
+        const [itemRows] = await connection.query(
+          'SELECT i_item_ID FROM items WHERE i_number = ? LIMIT 1',
+          [row.item]
+        );
+
+        if (!providerId || itemRows.length === 0) {
+          throw new Error(`Не найдены ссылки для поставки ${row.item}`);
+        }
+
+        await connection.execute(
+          'INSERT INTO deliveries (d_provider_ID, d_item_ID, d_date, d_quantity, d_price) VALUES (?, ?, ?, ?, ?)',
+          [providerId, itemRows[0].i_item_ID, row.date, row.qty, row.price]
+        );
+      }
+    }
+
+    for (let i = 0; i < 45; i += 1) {
+      const providerId = pick(providerIds);
+      const item = pick(allItems);
+      const year = random() < 0.5 ? 2024 : 2025;
+      const month = randomInt(1, 12);
+      const day = randomInt(1, 28);
+      const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const quantity = randomInt(1, 50);
+      const price = roundMoney(item.priceMin + random() * (item.priceMax - item.priceMin));
+
+      await connection.execute(
+        'INSERT INTO deliveries (d_provider_ID, d_item_ID, d_date, d_quantity, d_price) VALUES (?, ?, ?, ?, ?)',
+        [providerId, item.id, date, quantity, price]
+      );
+    }
+
+    const priceHistoryCount = await countRows(connection, 'price_history');
+
+    if (priceHistoryCount === 0) {
+      const popularItems = allItems.slice(0, 10);
+
+      for (const item of popularItems) {
+        const entries = randomInt(2, 3);
+
+        for (let i = 0; i < entries; i += 1) {
+          const basePrice = item.priceMin + random() * (item.priceMax - item.priceMin) * 0.7;
+          const oldPrice = roundMoney(basePrice);
+          const newPrice = roundMoney(
+            Math.min(
+              item.priceMax,
+              basePrice + (item.priceMax - basePrice) * (0.2 + random() * 0.5)
+            )
+          );
+          const year = random() < 0.5 ? 2024 : 2025;
+          const month = randomInt(1, 12);
+          const day = randomInt(1, 28);
+          const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+          await connection.execute(
+            'INSERT INTO price_history (ph_item_ID, ph_date, ph_old_price, ph_new_price) VALUES (?, ?, ?, ?)',
+            [item.id, date, oldPrice, newPrice]
+          );
+        }
+      }
+    }
+
+    return {
+      brands: await countRows(connection, 'car_brands'),
+      models: await countRows(connection, 'car_models'),
+      categories: await countRows(connection, 'categories'),
+      items: await countRows(connection, 'items'),
+      compatibility: await countRows(connection, 'item_compatibility'),
+      providers: await countRows(connection, 'provider'),
+      offers: await countRows(connection, 'part_offers'),
+      deliveries: await countRows(connection, 'deliveries'),
+      priceHistory: await countRows(connection, 'price_history')
+    };
+  });
+}
+
+async function main() {
+  await initDb();
+
+  const offerRows = await query('SELECT COUNT(*) AS count FROM part_offers');
+
+  if (!RESET && Number(offerRows[0].count) > 0) {
+    console.log('seed already applied');
+    return;
   }
 
-  const countRows = (table) =>
-    db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count;
-
-  return {
-    brands: countRows('car_brands'),
-    models: countRows('car_models'),
-    categories: countRows('categories'),
-    items: countRows('items'),
-    compatibility: countRows('item_compatibility'),
-    providers: countRows('provider'),
-    offers: countRows('part_offers'),
-    deliveries: countRows('deliveries'),
-    priceHistory: countRows('price_history')
-  };
-});
-
-try {
-  const result = runSeed();
+  const result = await runSeed();
 
   if (RESET) {
     console.log('data reset');
@@ -997,9 +1038,13 @@ try {
   console.log(`offers: ${result.offers}`);
   console.log(`deliveries: ${result.deliveries}`);
   console.log(`price_history: ${result.priceHistory}`);
-} catch (error) {
-  console.error('seed failed:', error);
-  process.exitCode = 1;
-} finally {
-  db.close();
 }
+
+main()
+  .catch((error) => {
+    console.error('seed failed:', error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await closePool();
+  });

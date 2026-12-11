@@ -4,7 +4,7 @@ const express = require('express');
 const cors = require('cors');
 
 const config = require('./config');
-const db = require('./db');
+const { initDb, closePool } = require('./db');
 const authRoutes = require('./routes/auth');
 const shopRoutes = require('./routes/shop');
 
@@ -55,20 +55,41 @@ app.use((error, req, res, next) => {
   });
 });
 
-const server = app.listen(config.port, () => {
-  console.log(`API запущено: http://localhost:${config.port}`);
-  console.log(`База данных: ${config.dbPath}`);
-});
+let server = null;
+
+async function start() {
+  await initDb();
+
+  server = app.listen(config.port, () => {
+    console.log(`API запущено: http://localhost:${config.port}`);
+    console.log(
+      `База данных: mysql://${config.db.user}@${config.db.host}:${config.db.port}/${config.db.database}`
+    );
+  });
+}
 
 function shutdown(signal) {
   console.log(`\n${signal}: останавливаем сервер…`);
-  server.close(() => {
-    db.close();
-    process.exit(0);
-  });
+
+  const finish = () => {
+    closePool()
+      .catch((error) => console.error('Ошибка закрытия MySQL-пула:', error))
+      .finally(() => process.exit(0));
+  };
+
+  if (server) {
+    server.close(finish);
+  } else {
+    finish();
+  }
 }
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+start().catch((error) => {
+  console.error('Не удалось запустить сервер:', error);
+  process.exit(1);
+});
 
 module.exports = app;

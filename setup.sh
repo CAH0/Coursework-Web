@@ -10,7 +10,7 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-echo "=== Автопаспорт: настройка проекта ==="
+echo "=== АвтоДеталь: настройка проекта ==="
 
 if ! command -v node >/dev/null 2>&1; then
   echo -e "${RED}Node.js не найден. Установите Node.js 16.20.2 (см. README).${NC}"
@@ -35,6 +35,12 @@ if ! command -v npm >/dev/null 2>&1; then
 fi
 echo "npm: $(npm -v)"
 
+if command -v mysql >/dev/null 2>&1; then
+  echo "MySQL client: $(mysql --version)"
+else
+  echo -e "${YELLOW}MySQL client не найден. Установите MySQL 5.7+/8.0 и создайте базу (см. README).${NC}"
+fi
+
 echo ""
 echo "Установка зависимостей сервера..."
 (cd "$SERVER" && npm install)
@@ -42,6 +48,7 @@ echo "Установка зависимостей сервера..."
 if [ ! -f "$SERVER/.env" ]; then
   cp "$SERVER/.env.example" "$SERVER/.env"
   echo -e "${GREEN}Создан server/.env из .env.example.${NC}"
+  echo -e "${YELLOW}Проверьте DB_HOST, DB_PORT, DB_USER, DB_PASSWORD и DB_NAME в server/.env.${NC}"
 else
   echo "server/.env уже существует — пропускаем."
 fi
@@ -51,7 +58,11 @@ echo "Установка зависимостей клиента..."
 (cd "$CLIENT" && npm install)
 
 echo ""
-echo -e "${GREEN}Готово. Запуск (в двух терминалах):${NC}"
+echo -e "${GREEN}Готово.${NC}"
+echo ""
+echo "Перед первым запуском создайте базу и пользователя MySQL (см. README),"
+echo "затем выполните:"
+echo "  cd server && npm run seed"
 echo "  cd server && npm run dev"
 echo "  cd client && npm run dev"
 echo ""

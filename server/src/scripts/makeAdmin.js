@@ -1,29 +1,41 @@
 'use strict';
 
-const db = require('../db');
+const { initDb, query, execute, closePool } = require('../db');
 
-const email = String(process.argv[2] || '').trim().toLowerCase();
+async function main() {
+  const email = String(process.argv[2] || '').trim().toLowerCase();
 
-if (!email) {
-  console.error('Использование: npm run make-admin -- user@example.com');
-  process.exit(1);
-}
+  if (!email) {
+    console.error('Использование: npm run make-admin -- user@example.com');
+    process.exitCode = 1;
+    return;
+  }
 
-const user = db.prepare('SELECT id, email, role FROM users WHERE email = ?').get(email);
+  await initDb();
 
-if (!user) {
-  console.error(`Пользователь ${email} не найден. Сначала зарегистрируйте его в приложении.`);
-  db.close();
-  process.exit(1);
-}
+  const rows = await query('SELECT id, email, role FROM users WHERE email = ? LIMIT 1', [email]);
+  const user = rows[0];
 
-if (user.role === 'admin') {
-  console.log(`${email} уже имеет роль admin.`);
-} else {
-  db.prepare("UPDATE users SET role = 'admin', updated_at = datetime('now') WHERE id = ?").run(
-    user.id
-  );
+  if (!user) {
+    console.error(`Пользователь ${email} не найден. Сначала зарегистрируйте его в приложении.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  if (user.role === 'admin') {
+    console.log(`${email} уже имеет роль admin.`);
+    return;
+  }
+
+  await execute("UPDATE users SET role = 'admin' WHERE id = ?", [user.id]);
   console.log(`Готово: ${email} теперь admin.`);
 }
 
-db.close();
+main()
+  .catch((error) => {
+    console.error('Не удалось изменить роль:', error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await closePool();
+  });
