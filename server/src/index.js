@@ -6,6 +6,7 @@ const cors = require('cors');
 const config = require('./config');
 const { initDb, closePool } = require('./db');
 const authRoutes = require('./routes/auth');
+const adminRoutes = require('./routes/admin');
 const shopRoutes = require('./routes/shop');
 
 const app = express();
@@ -31,6 +32,7 @@ app.get('/api/health', (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/shop', shopRoutes);
+app.use('/api/admin', adminRoutes);
 
 app.use('/api', (req, res) => {
   res.status(404).json({ message: 'Маршрут API не найден.' });

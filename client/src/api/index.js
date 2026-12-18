@@ -13,5 +13,6 @@ export const authApi = {
 };
 
 export * from './shop';
+export * from './admin';
 
 export default api;

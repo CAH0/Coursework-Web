@@ -1,6 +1,8 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 
+import AdminRoute from './components/AdminRoute';
 import { ProtectedRoute, PublicOnlyRoute } from './components/ProtectedRoute';
+import Admin from './pages/Admin';
 import Cart from './pages/Cart';
 import Dashboard from './pages/Dashboard';
 import Deliveries from './pages/Deliveries';
@@ -25,6 +27,9 @@ export default function App() {
         <Route path="/orders" element={<Orders />} />
         <Route path="/providers" element={<Providers />} />
         <Route path="/deliveries" element={<Deliveries />} />
+        <Route element={<AdminRoute />}>
+          <Route path="/admin" element={<Admin />} />
+        </Route>
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

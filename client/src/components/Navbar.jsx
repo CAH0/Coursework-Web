@@ -46,6 +46,11 @@ export default function Navbar() {
           <NavLink to="/deliveries" className={navLinkClass}>
             История поставок
           </NavLink>
+          {user && user.role === 'admin' && (
+            <NavLink to="/admin" className={navLinkClass}>
+              Админ-панель
+            </NavLink>
+          )}
         </nav>
 
         <div className="navbar__user">
